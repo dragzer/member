@@ -1,0 +1,17 @@
+[
+  {
+    "component": "/member/list",
+    "module": "member/list",
+    "export": "MemberListPage"
+  },
+  {
+    "component": "/member/level",
+    "module": "member/level",
+    "export": "MemberLevelPage"
+  },
+  {
+    "component": "/member/accounts",
+    "module": "member/accounts",
+    "export": "MemberAccountsPage"
+  }
+]
