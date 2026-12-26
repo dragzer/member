@@ -1,33 +1,44 @@
-# dragz-plugin-member
+# dragzer/member
 
 dragz 会员中心插件（`member`，版本 0.1.0）。
 
 - 插件 ID：`member`
 - 名称：会员中心
 - 说明：C 端会员：平台会员、租户会员、等级、积分 / 成长值流水与第三方身份
-- 依赖：`system`
-- 管理端页面：`/member/list`、`/member/level`、`/member/accounts`
+- 依赖：`system`（宿主引擎内置）
+- 宿主仓库：[dragzer/system](https://github.com/dragzer/system)
 
 ## 目录
 
 ```
 manifest.json               插件元数据
-backend/                    后端插件源码（plugin.go / handlers.go / service.go / repo.go / mobile.go / migrations）
-frontend/pages/member/      管理端页面（扁平单文件页面 + 测试）
-frontend/locales/           中英文文案片段（pages.member_list / member_level / member_account）
+backend/                    后端插件源码与迁移（含 Go 测试）
+frontend/pages/             管理端页面（含前端测试）
+frontend/locales/           中英文文案片段
 frontend/page-map.json      管理端路由映射
+docs/                       插件文档（功能说明、安装与配置）
+deploy/                     独立运行/部署脚本
+.github/workflows/ci.yml    插件 CI（装配进 dragzer/system 后构建并跑测试）
 ```
 
-## 安装
+## 安装到宿主
 
-在 dragz 宿主的 `backend/` 目录执行：
+在 dragz 宿主（`dragzer/system`）的 `backend/` 目录执行：
 
 ```bash
-go run ./cmd/assemble-plugin -repo dragzer/dragz-plugin-member
+go run ./cmd/assemble-plugin -repo dragzer/member
+# 然后重新编译后端、重启服务，并在「平台管理 → 插件管理 → member → 启用」
 ```
 
-然后按宿主流程重新编译后端、重启服务，并在「平台 → 插件管理」中启用 `member`。
-页面复用宿主管理端共享模块（如 `@/api/member`、`@/components/*`），这些模块属于 dragz 管理端核心。
+## 独立运行
+
+`deploy/run.sh` 会拉取 `dragzer/system` 宿主、把本插件装配进去并启动完整本地栈：
+
+```bash
+bash deploy/run.sh
+```
+
+详见 [docs/README.md](docs/README.md) 与 [deploy/README.md](deploy/README.md)。
 
 ## 许可证
 
