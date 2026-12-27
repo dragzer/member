@@ -34,7 +34,7 @@ vi.mock('@/api/system', () => ({
   updateResourceVisibleApi: apiMocks.updateResourceVisibleApi,
 }));
 
-vi.mock('@/api/member', () => ({
+vi.mock('@/plugins/member/shared/member', () => ({
   getMemberAccountApi: apiMocks.getMemberAccountApi,
   unbindMemberAccountSocialApi: apiMocks.unbindMemberAccountSocialApi,
 }));

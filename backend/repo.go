@@ -9,13 +9,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sqlc-dev/pqtype"
 	"github.com/zeromicro/go-zero/core/logx"
 
 	"dragz-admin/backend/internal/app"
 	"dragz-admin/backend/internal/pkg/ctxkey"
 	"dragz-admin/backend/internal/store"
-	sqlcstore "dragz-admin/backend/internal/store/sqlc"
+	storesqlc "dragz-admin/backend/plugins/member/sqlc"
 )
 
 var (
@@ -37,9 +36,10 @@ var (
 	ErrLastLoginMethod      = errors.New("member: last login method cannot be removed")
 )
 
-// Repository wraps the sqlc-generated queries for the member plugin. Request
-// paths pass ctx.DB (which honors the request transaction through
-// store.Queries); event handlers pass ctx.PlatformDB with an explicit tenant.
+// Repository is the member plugin's own persistence layer. Queries are
+// generated into the plugin's sqlc package and bound at call time through the
+// host's frozen store.DBTX contract, so the request transaction (and its RLS
+// session variables) applies exactly as it does for core repositories.
 type Repository struct {
 	app *app.Context
 	db  *store.DB
@@ -49,8 +49,14 @@ func NewRepository(appCtx *app.Context, db *store.DB) *Repository {
 	return &Repository{app: appCtx, db: db}
 }
 
-func (r *Repository) q(ctx context.Context) *sqlcstore.Queries {
-	return store.Queries(ctx, r.db)
+// queries binds the plugin's generated queries to the transaction already on
+// ctx, falling back to db. It never opens a transaction on its own.
+func queries(ctx context.Context, db *store.DB) *storesqlc.Queries {
+	return storesqlc.New(store.DBTX(ctx, db))
+}
+
+func (r *Repository) q(ctx context.Context) *storesqlc.Queries {
+	return queries(ctx, r.db)
 }
 
 // platformTx opens a BYPASSRLS transaction pinned to one tenant. Eventbus
@@ -282,15 +288,15 @@ type UpdateMemberAccountInput struct {
 // Global member_user
 // ---------------------------------------------------------------------------
 
-func (r *Repository) GetMemberUser(ctx context.Context, id uint64) (sqlcstore.MemberUser, error) {
+func (r *Repository) GetMemberUser(ctx context.Context, id uint64) (storesqlc.MemberUser, error) {
 	return r.q(ctx).GetMemberUserByID(ctx, int64(id))
 }
 
-func (r *Repository) GetMemberUserByMobile(ctx context.Context, mobile string) (sqlcstore.MemberUser, error) {
+func (r *Repository) GetMemberUserByMobile(ctx context.Context, mobile string) (storesqlc.MemberUser, error) {
 	return r.q(ctx).GetMemberUserByMobile(ctx, normalizeMobile(mobile))
 }
 
-func (r *Repository) GetMemberUserByEmail(ctx context.Context, email string) (sqlcstore.MemberUser, error) {
+func (r *Repository) GetMemberUserByEmail(ctx context.Context, email string) (storesqlc.MemberUser, error) {
 	return r.q(ctx).GetMemberUserByEmail(ctx, strings.TrimSpace(email))
 }
 
@@ -299,14 +305,14 @@ func (r *Repository) CreateMemberUser(ctx context.Context, mobile, nickname stri
 	if avatarFileID > 0 {
 		avatar = sql.NullInt64{Int64: int64(avatarFileID), Valid: true}
 	}
-	id, err := r.q(ctx).CreateMemberUser(ctx, sqlcstore.CreateMemberUserParams{
+	id, err := r.q(ctx).CreateMemberUser(ctx, storesqlc.CreateMemberUserParams{
 		Mobile: mobile, Nickname: nickname, AvatarFileID: avatar,
 	})
 	return uint64(id), mapMemberErr(err)
 }
 
 func (r *Repository) UpdateMemberUserMobile(ctx context.Context, id uint64, mobile string, operatorID uint64) error {
-	affected, err := r.q(ctx).UpdateMemberUserMobile(ctx, sqlcstore.UpdateMemberUserMobileParams{
+	affected, err := r.q(ctx).UpdateMemberUserMobile(ctx, storesqlc.UpdateMemberUserMobileParams{
 		Mobile: normalizeMobile(mobile), UpdatedBy: operatorID, ID: int64(id),
 	})
 	if err != nil {
@@ -323,7 +329,7 @@ func (r *Repository) UpdateMemberUserGlobal(ctx context.Context, id uint64, enab
 	if avatarFileID > 0 {
 		avatar = sql.NullInt64{Int64: int64(avatarFileID), Valid: true}
 	}
-	affected, err := r.q(ctx).UpdateMemberUserGlobal(ctx, sqlcstore.UpdateMemberUserGlobalParams{
+	affected, err := r.q(ctx).UpdateMemberUserGlobal(ctx, storesqlc.UpdateMemberUserGlobalParams{
 		Enabled: enabled, Nickname: nickname, AvatarFileID: avatar,
 		UpdatedBy: operatorID, ID: int64(id),
 	})
@@ -337,7 +343,7 @@ func (r *Repository) UpdateMemberUserGlobal(ctx context.Context, id uint64, enab
 }
 
 func (r *Repository) SoftDeleteMemberUser(ctx context.Context, id, operatorID uint64) error {
-	affected, err := r.q(ctx).SoftDeleteMemberUser(ctx, sqlcstore.SoftDeleteMemberUserParams{
+	affected, err := r.q(ctx).SoftDeleteMemberUser(ctx, storesqlc.SoftDeleteMemberUserParams{
 		ID: int64(id), UpdatedBy: operatorID,
 	})
 	if err != nil {
@@ -352,7 +358,7 @@ func (r *Repository) SoftDeleteMemberUser(ctx context.Context, id, operatorID ui
 // SetAccountEnabled toggles the global account status. Disabling the account
 // stops the member from signing in everywhere; tenant memberships stay intact.
 func (r *Repository) SetAccountEnabled(ctx context.Context, id uint64, enabled bool, operatorID uint64) error {
-	affected, err := r.q(ctx).SetMemberUserEnabled(ctx, sqlcstore.SetMemberUserEnabledParams{
+	affected, err := r.q(ctx).SetMemberUserEnabled(ctx, storesqlc.SetMemberUserEnabledParams{
 		Enabled: enabled, UpdatedBy: operatorID, ID: int64(id),
 	})
 	if err != nil {
@@ -370,7 +376,9 @@ func (r *Repository) SetAccountEnabled(ctx context.Context, id uint64, enabled b
 
 // ListAccounts lists every global member account with its cross-tenant
 // membership count and social bindings. It runs on the platform handle with
-// RLS bypass so the aggregates see every tenant.
+// RLS bypass so the aggregates see every tenant. Social binding filters are
+// resolved to an exact user-id set through the host helpers before the page
+// query runs.
 func (r *Repository) ListAccounts(ctx context.Context, filter MemberAccountFilter) ([]MemberAccountItem, int64, error) {
 	if filter.Page < 1 {
 		filter.Page = 1
@@ -381,48 +389,57 @@ func (r *Repository) ListAccounts(ctx context.Context, filter MemberAccountFilte
 	if filter.PageSize > 100 {
 		filter.PageSize = 100
 	}
-	params := sqlcstore.ListMemberAccountsParams{
-		Limit: int32(filter.PageSize), Offset: int32((filter.Page - 1) * filter.PageSize),
-	}
-	countParams := sqlcstore.CountMemberAccountsParams{}
-	pattern, memberID := memberKeyword(filter.Keyword)
-	if pattern.Valid {
-		params.KeywordPattern = pattern
-		countParams.KeywordPattern = pattern
-	}
-	if memberID.Valid {
-		params.MemberID = memberID
-		countParams.MemberID = memberID
-	}
-	if filter.Enabled != nil {
-		value := sql.NullBool{Bool: *filter.Enabled, Valid: true}
-		params.Enabled = value
-		countParams.Enabled = value
-	}
-	if filter.SocialBound != nil {
-		value := sql.NullBool{Bool: *filter.SocialBound, Valid: true}
-		params.SocialBound = value
-		countParams.SocialBound = value
-	}
-	if provider := strings.TrimSpace(filter.SocialProvider); provider != "" {
-		value := sql.NullString{String: provider, Valid: true}
-		params.SocialProvider = value
-		countParams.SocialProvider = value
-	}
-	if filter.RegisteredFrom != nil {
-		value := sql.NullTime{Time: *filter.RegisteredFrom, Valid: true}
-		params.RegisteredFrom = value
-		countParams.RegisteredFrom = value
-	}
-	if filter.RegisteredTo != nil {
-		value := sql.NullTime{Time: *filter.RegisteredTo, Valid: true}
-		params.RegisteredTo = value
-		countParams.RegisteredTo = value
-	}
 	items := make([]MemberAccountItem, 0)
 	var total int64
 	err := r.platformRead(ctx, func(qctx context.Context) error {
 		q := r.q(qctx)
+		params := storesqlc.ListMemberAccountsParams{
+			Limit: int32(filter.PageSize), Offset: int32((filter.Page - 1) * filter.PageSize),
+		}
+		countParams := storesqlc.CountMemberAccountsParams{}
+		pattern, memberID := memberKeyword(filter.Keyword)
+		if pattern.Valid {
+			params.KeywordPattern = pattern
+			countParams.KeywordPattern = pattern
+		}
+		if memberID.Valid {
+			params.MemberID = memberID
+			countParams.MemberID = memberID
+		}
+		if filter.Enabled != nil {
+			value := sql.NullBool{Bool: *filter.Enabled, Valid: true}
+			params.Enabled = value
+			countParams.Enabled = value
+		}
+		if filter.SocialBound != nil {
+			value := sql.NullBool{Bool: *filter.SocialBound, Valid: true}
+			params.SocialBound = value
+			countParams.SocialBound = value
+			ids, err := store.SocialBoundUserIDs(qctx, r.db, "member")
+			if err != nil {
+				return mapMemberErr(err)
+			}
+			params.BoundIds = ids
+			countParams.BoundIds = ids
+		}
+		if provider := strings.TrimSpace(filter.SocialProvider); provider != "" {
+			ids, err := store.SocialProviderUserIDs(qctx, r.db, "member", provider)
+			if err != nil {
+				return mapMemberErr(err)
+			}
+			params.ProviderIds = ids
+			countParams.ProviderIds = ids
+		}
+		if filter.RegisteredFrom != nil {
+			value := sql.NullTime{Time: *filter.RegisteredFrom, Valid: true}
+			params.RegisteredFrom = value
+			countParams.RegisteredFrom = value
+		}
+		if filter.RegisteredTo != nil {
+			value := sql.NullTime{Time: *filter.RegisteredTo, Valid: true}
+			params.RegisteredTo = value
+			countParams.RegisteredTo = value
+		}
 		rows, err := q.ListMemberAccounts(qctx, params)
 		if err != nil {
 			return mapMemberErr(err)
@@ -431,8 +448,18 @@ func (r *Repository) ListAccounts(ctx context.Context, filter MemberAccountFilte
 		if err != nil {
 			return mapMemberErr(err)
 		}
+		ids := make([]uint64, 0, len(rows))
 		for _, row := range rows {
-			items = append(items, mapAccountItem(row))
+			ids = append(ids, uint64(row.ID))
+		}
+		bindings, err := store.ListSocialIdentitiesForUsers(qctx, r.db, "member", ids)
+		if err != nil {
+			return mapMemberErr(err)
+		}
+		for _, row := range rows {
+			item := mapAccountItem(row)
+			item.SocialBindings = mapSocialBindings(bindings[item.ID])
+			items = append(items, item)
 		}
 		return nil
 	})
@@ -459,7 +486,15 @@ func (r *Repository) GetAccountDetail(ctx context.Context, id uint64) (MemberAcc
 		if err != nil {
 			return mapMemberErr(err)
 		}
-		bindings, err := q.ListMemberAccountBindings(qctx, id)
+		bindings, err := store.ListSocialIdentities(qctx, r.db, "member", id)
+		if err != nil {
+			return mapMemberErr(err)
+		}
+		tenantIDs := make([]uint64, 0, len(memberships))
+		for _, m := range memberships {
+			tenantIDs = append(tenantIDs, m.TenantID)
+		}
+		tenants, err := store.TenantBriefs(qctx, r.db, tenantIDs)
 		if err != nil {
 			return mapMemberErr(err)
 		}
@@ -469,9 +504,9 @@ func (r *Repository) GetAccountDetail(ctx context.Context, id uint64) (MemberAcc
 				Email: user.Email, Gender: user.Gender, Enabled: user.Enabled,
 				RegisteredAt: user.RegisteredAt, LastLoginAt: nullTimePtr(user.LastLoginAt),
 				Remark: user.Remark, MembershipCount: uint64(len(memberships)),
-				SocialBindings: mapAccountBindings(bindings),
+				SocialBindings: mapSocialBindings(bindings),
 			},
-			Memberships: mapAccountMemberships(memberships),
+			Memberships: mapAccountMemberships(memberships, tenants),
 		}
 		if user.AvatarFileID.Valid {
 			detail.AvatarFileID = uint64(user.AvatarFileID.Int64)
@@ -507,7 +542,7 @@ func (r *Repository) CreateAccount(ctx context.Context, in SaveMemberAccountInpu
 			return 0, mapMemberErr(err)
 		}
 	}
-	id, err := r.q(ctx).CreateMemberAccount(ctx, sqlcstore.CreateMemberAccountParams{
+	id, err := r.q(ctx).CreateMemberAccount(ctx, storesqlc.CreateMemberAccountParams{
 		Mobile: in.Mobile, Nickname: in.Nickname, Email: in.Email, Gender: in.Gender,
 		Remark: in.Remark, Enabled: in.Enabled, CreatedBy: operatorID,
 	})
@@ -519,7 +554,7 @@ func (r *Repository) CreateAccount(ctx context.Context, in SaveMemberAccountInpu
 
 // UpdateAccountProfile updates the editable profile fields of a global account.
 func (r *Repository) UpdateAccountProfile(ctx context.Context, id uint64, in SaveMemberAccountInput, operatorID uint64) error {
-	affected, err := r.q(ctx).UpdateMemberAccountProfile(ctx, sqlcstore.UpdateMemberAccountProfileParams{
+	affected, err := r.q(ctx).UpdateMemberAccountProfile(ctx, storesqlc.UpdateMemberAccountProfileParams{
 		Nickname: in.Nickname, Email: in.Email, Gender: in.Gender, Remark: in.Remark,
 		UpdatedBy: operatorID, ID: int64(id),
 	})
@@ -560,10 +595,10 @@ func (r *Repository) DeleteAccount(ctx context.Context, id, operatorID uint64) e
 	if links > 0 {
 		return ErrMemberInUse
 	}
-	if err := q.DeleteMemberIdentitiesByUser(qctx, id); err != nil {
+	if err := store.DeleteSocialIdentitiesByUser(qctx, r.db, "member", id); err != nil {
 		return mapMemberErr(err)
 	}
-	affected, err := q.SoftDeleteMemberUser(qctx, sqlcstore.SoftDeleteMemberUserParams{
+	affected, err := q.SoftDeleteMemberUser(qctx, storesqlc.SoftDeleteMemberUserParams{
 		ID: int64(id), UpdatedBy: operatorID,
 	})
 	if err != nil {
@@ -578,7 +613,7 @@ func (r *Repository) DeleteAccount(ctx context.Context, id, operatorID uint64) e
 // UnbindAccountIdentity removes one social binding from a global member
 // account. The binding must belong to the account, and an account without a
 // mobile keeps its last binding as the only way back in.
-func (r *Repository) UnbindAccountIdentity(ctx context.Context, accountID, bindingID uint64) (sqlcstore.GetMemberIdentityByIDRow, error) {
+func (r *Repository) UnbindAccountIdentity(ctx context.Context, accountID, bindingID uint64) (store.SocialIdentity, error) {
 	identity, err := r.GetMemberIdentity(ctx, bindingID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return identity, ErrNotFound
@@ -617,24 +652,13 @@ func nullTimePtr(value sql.NullTime) *time.Time {
 	return &stamp
 }
 
-func parseAccountBindings(raw string) []MemberSocialBinding {
-	bindings := []MemberSocialBinding{}
-	if raw == "" {
-		return bindings
-	}
-	if json.Unmarshal([]byte(raw), &bindings) != nil || bindings == nil {
-		return []MemberSocialBinding{}
-	}
-	return bindings
-}
-
-func mapAccountItem(row sqlcstore.ListMemberAccountsRow) MemberAccountItem {
+func mapAccountItem(row storesqlc.ListMemberAccountsRow) MemberAccountItem {
 	item := MemberAccountItem{
 		ID: uint64(row.ID), Nickname: row.Nickname, Mobile: row.Mobile, Email: row.Email,
 		Gender: row.Gender, Enabled: row.Enabled, RegisteredAt: row.RegisteredAt,
 		LastLoginAt: nullTimePtr(row.LastLoginAt), Remark: row.Remark,
 		MembershipCount: row.MembershipCount,
-		SocialBindings:  parseAccountBindings(row.SocialBindings),
+		SocialBindings:  []MemberSocialBinding{},
 	}
 	if row.AvatarFileID.Valid {
 		item.AvatarFileID = uint64(row.AvatarFileID.Int64)
@@ -642,11 +666,13 @@ func mapAccountItem(row sqlcstore.ListMemberAccountsRow) MemberAccountItem {
 	return item
 }
 
-func mapAccountBindings(rows []sqlcstore.ListMemberAccountBindingsRow) []MemberSocialBinding {
+// mapSocialBindings converts the host's social identity rows into the binding
+// payload the account drawer renders (same shape as the admin console).
+func mapSocialBindings(rows []store.SocialIdentity) []MemberSocialBinding {
 	bindings := make([]MemberSocialBinding, 0, len(rows))
 	for _, row := range rows {
 		bindings = append(bindings, MemberSocialBinding{
-			ID: uint64(row.ID), ProviderID: row.ProviderID,
+			ID: row.ID, ProviderID: row.ProviderID,
 			ProviderType: row.ProviderType, ProviderName: row.ProviderName,
 			ExternalUserID: row.ExternalUserID, ExternalUsername: row.ExternalUsername,
 			ExternalEmail: row.ExternalEmail, BoundAt: row.BoundAt,
@@ -656,12 +682,13 @@ func mapAccountBindings(rows []sqlcstore.ListMemberAccountBindingsRow) []MemberS
 	return bindings
 }
 
-func mapAccountMemberships(rows []sqlcstore.ListMemberAccountMembershipsRow) []MemberAccountMembership {
+func mapAccountMemberships(rows []storesqlc.ListMemberAccountMembershipsRow, tenants map[uint64]store.TenantBrief) []MemberAccountMembership {
 	memberships := make([]MemberAccountMembership, 0, len(rows))
 	for _, row := range rows {
+		tenant := tenants[row.TenantID]
 		memberships = append(memberships, MemberAccountMembership{
-			TenantID: row.TenantID, TenantCode: row.TenantCode, TenantName: row.TenantName,
-			TenantEnabled: row.TenantEnabled, TenantLive: row.TenantLive.Bool,
+			TenantID: row.TenantID, TenantCode: tenant.Code, TenantName: tenant.Name,
+			TenantEnabled: tenant.Enabled, TenantLive: tenant.Live,
 			LevelID: row.LevelID, LevelName: row.LevelName, LevelCode: row.LevelCode,
 			Points: row.Points, Growth: row.Growth, Source: row.Source,
 			Enabled: row.Enabled, JoinedAt: row.JoinedAt,
@@ -675,20 +702,20 @@ func mapAccountMemberships(rows []sqlcstore.ListMemberAccountMembershipsRow) []M
 // Tenant membership
 // ---------------------------------------------------------------------------
 
-func (r *Repository) GetMemberTenantLink(ctx context.Context, tenantID, memberUserID uint64) (sqlcstore.MemberTenantMember, error) {
-	return r.q(ctx).GetMemberTenantLink(ctx, sqlcstore.GetMemberTenantLinkParams{
+func (r *Repository) GetMemberTenantLink(ctx context.Context, tenantID, memberUserID uint64) (storesqlc.MemberTenantMember, error) {
+	return r.q(ctx).GetMemberTenantLink(ctx, storesqlc.GetMemberTenantLinkParams{
 		TenantID: tenantID, MemberUserID: memberUserID,
 	})
 }
 
-func (r *Repository) GetMemberTenantLinkForUpdate(ctx context.Context, tenantID, memberUserID uint64) (sqlcstore.MemberTenantMember, error) {
-	return r.q(ctx).GetMemberTenantLinkForUpdate(ctx, sqlcstore.GetMemberTenantLinkForUpdateParams{
+func (r *Repository) GetMemberTenantLinkForUpdate(ctx context.Context, tenantID, memberUserID uint64) (storesqlc.MemberTenantMember, error) {
+	return r.q(ctx).GetMemberTenantLinkForUpdate(ctx, storesqlc.GetMemberTenantLinkForUpdateParams{
 		TenantID: tenantID, MemberUserID: memberUserID,
 	})
 }
 
 func (r *Repository) InsertMemberTenantLink(ctx context.Context, tenantID, memberUserID, levelID uint64, source, remark string, operatorID uint64) error {
-	affected, err := r.q(ctx).InsertMemberTenantLink(ctx, sqlcstore.InsertMemberTenantLinkParams{
+	affected, err := r.q(ctx).InsertMemberTenantLink(ctx, storesqlc.InsertMemberTenantLinkParams{
 		TenantID: tenantID, MemberUserID: memberUserID, LevelID: levelID,
 		Source: source, Remark: remark, CreatedBy: operatorID,
 	})
@@ -702,7 +729,7 @@ func (r *Repository) InsertMemberTenantLink(ctx context.Context, tenantID, membe
 }
 
 func (r *Repository) ReviveMemberTenantLink(ctx context.Context, tenantID, memberUserID, levelID uint64, source string, operatorID uint64) error {
-	affected, err := r.q(ctx).ReviveMemberTenantLink(ctx, sqlcstore.ReviveMemberTenantLinkParams{
+	affected, err := r.q(ctx).ReviveMemberTenantLink(ctx, storesqlc.ReviveMemberTenantLinkParams{
 		TenantID: tenantID, MemberUserID: memberUserID, LevelID: levelID,
 		Source: source, UpdatedBy: operatorID,
 	})
@@ -716,7 +743,7 @@ func (r *Repository) ReviveMemberTenantLink(ctx context.Context, tenantID, membe
 }
 
 func (r *Repository) UpdateMemberTenantLink(ctx context.Context, tenantID, memberUserID, levelID uint64, remark string, operatorID uint64) error {
-	affected, err := r.q(ctx).UpdateMemberTenantLink(ctx, sqlcstore.UpdateMemberTenantLinkParams{
+	affected, err := r.q(ctx).UpdateMemberTenantLink(ctx, storesqlc.UpdateMemberTenantLinkParams{
 		TenantID: tenantID, MemberUserID: memberUserID, LevelID: levelID,
 		Remark: remark, UpdatedBy: operatorID,
 	})
@@ -730,7 +757,7 @@ func (r *Repository) UpdateMemberTenantLink(ctx context.Context, tenantID, membe
 }
 
 func (r *Repository) SetMemberTenantEnabled(ctx context.Context, tenantID, memberUserID uint64, enabled bool, operatorID uint64) error {
-	affected, err := r.q(ctx).SetMemberTenantEnabled(ctx, sqlcstore.SetMemberTenantEnabledParams{
+	affected, err := r.q(ctx).SetMemberTenantEnabled(ctx, storesqlc.SetMemberTenantEnabledParams{
 		TenantID: tenantID, MemberUserID: memberUserID, Enabled: enabled, UpdatedBy: operatorID,
 	})
 	if err != nil {
@@ -743,7 +770,7 @@ func (r *Repository) SetMemberTenantEnabled(ctx context.Context, tenantID, membe
 }
 
 func (r *Repository) SoftDeleteMemberTenantLink(ctx context.Context, tenantID, memberUserID, operatorID uint64) error {
-	affected, err := r.q(ctx).SoftDeleteMemberTenantLink(ctx, sqlcstore.SoftDeleteMemberTenantLinkParams{
+	affected, err := r.q(ctx).SoftDeleteMemberTenantLink(ctx, storesqlc.SoftDeleteMemberTenantLinkParams{
 		TenantID: tenantID, MemberUserID: memberUserID, UpdatedBy: operatorID,
 	})
 	if err != nil {
@@ -756,7 +783,7 @@ func (r *Repository) SoftDeleteMemberTenantLink(ctx context.Context, tenantID, m
 }
 
 func (r *Repository) UpdateMemberBalances(ctx context.Context, tenantID, memberUserID uint64, points, growth int64, levelID uint64) error {
-	return mapMemberErr(r.q(ctx).UpdateMemberBalances(ctx, sqlcstore.UpdateMemberBalancesParams{
+	return mapMemberErr(r.q(ctx).UpdateMemberBalances(ctx, storesqlc.UpdateMemberBalancesParams{
 		TenantID: tenantID, MemberUserID: memberUserID,
 		Points: points, Growth: growth, LevelID: levelID,
 	}))
@@ -772,7 +799,7 @@ func (r *Repository) ListMembers(ctx context.Context, tenantID uint64, filter Me
 	if filter.PageSize > 100 {
 		filter.PageSize = 100
 	}
-	params := sqlcstore.ListMemberTenantLinksParams{
+	params := storesqlc.ListMemberTenantLinksParams{
 		TenantID: tenantID,
 		Limit:    int32(filter.PageSize),
 		Offset:   int32((filter.Page - 1) * filter.PageSize),
@@ -803,7 +830,7 @@ func (r *Repository) ListMembers(ctx context.Context, tenantID uint64, filter Me
 	if err != nil {
 		return nil, 0, mapMemberErr(err)
 	}
-	countParams := sqlcstore.CountMemberTenantLinksParams{
+	countParams := storesqlc.CountMemberTenantLinksParams{
 		TenantID: tenantID, KeywordPattern: params.KeywordPattern, MemberID: params.MemberID,
 		LevelID: params.LevelID, Enabled: params.Enabled, Source: params.Source,
 		SourceChannel: params.SourceChannel,
@@ -813,15 +840,23 @@ func (r *Repository) ListMembers(ctx context.Context, tenantID uint64, filter Me
 	if err != nil {
 		return nil, 0, mapMemberErr(err)
 	}
+	ids := make([]uint64, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.MemberUserID)
+	}
+	providers, err := store.SocialProviderTypesForUsers(ctx, r.db, "member", ids)
+	if err != nil {
+		return nil, 0, mapMemberErr(err)
+	}
 	items := make([]MemberItem, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, mapMemberItem(row))
+		items = append(items, mapMemberItem(row, providers[row.MemberUserID]))
 	}
 	return items, total, nil
 }
 
 func (r *Repository) GetMemberDetail(ctx context.Context, tenantID, memberUserID uint64) (MemberItem, error) {
-	row, err := r.q(ctx).GetMemberDetail(ctx, sqlcstore.GetMemberDetailParams{
+	row, err := r.q(ctx).GetMemberDetail(ctx, storesqlc.GetMemberDetailParams{
 		TenantID: tenantID, MemberUserID: memberUserID,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -830,7 +865,11 @@ func (r *Repository) GetMemberDetail(ctx context.Context, tenantID, memberUserID
 	if err != nil {
 		return MemberItem{}, mapMemberErr(err)
 	}
-	return mapMemberItem(sqlcstore.ListMemberTenantLinksRow(row)), nil
+	providers, err := store.SocialProviderTypesForUsers(ctx, r.db, "member", []uint64{memberUserID})
+	if err != nil {
+		return MemberItem{}, mapMemberErr(err)
+	}
+	return mapMemberItem(storesqlc.ListMemberTenantLinksRow(row), providers[memberUserID]), nil
 }
 
 // ---------------------------------------------------------------------------
@@ -849,22 +888,22 @@ func (r *Repository) ListLevels(ctx context.Context, tenantID uint64) ([]LevelIt
 	return items, nil
 }
 
-func (r *Repository) GetLevel(ctx context.Context, tenantID, levelID uint64) (sqlcstore.MemberLevel, error) {
-	return r.q(ctx).GetMemberLevelByID(ctx, sqlcstore.GetMemberLevelByIDParams{
+func (r *Repository) GetLevel(ctx context.Context, tenantID, levelID uint64) (storesqlc.MemberLevel, error) {
+	return r.q(ctx).GetMemberLevelByID(ctx, storesqlc.GetMemberLevelByIDParams{
 		TenantID: tenantID, ID: int64(levelID),
 	})
 }
 
-func (r *Repository) GetDefaultLevel(ctx context.Context, tenantID uint64) (sqlcstore.MemberLevel, error) {
+func (r *Repository) GetDefaultLevel(ctx context.Context, tenantID uint64) (storesqlc.MemberLevel, error) {
 	row, err := r.q(ctx).GetDefaultMemberLevel(ctx, tenantID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return sqlcstore.MemberLevel{}, ErrDefaultLevelMissing
+		return storesqlc.MemberLevel{}, ErrDefaultLevelMissing
 	}
 	return row, mapMemberErr(err)
 }
 
 func (r *Repository) GetQualifiedLevel(ctx context.Context, tenantID uint64, growth int64) (uint64, bool, error) {
-	row, err := r.q(ctx).GetHighestQualifiedMemberLevel(ctx, sqlcstore.GetHighestQualifiedMemberLevelParams{
+	row, err := r.q(ctx).GetHighestQualifiedMemberLevel(ctx, storesqlc.GetHighestQualifiedMemberLevelParams{
 		TenantID: tenantID, MinGrowth: growth,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -895,7 +934,7 @@ func (r *Repository) CreateLevel(ctx context.Context, tenantID uint64, in SaveLe
 			return 0, mapMemberErr(err)
 		}
 	}
-	id, err := r.q(ctx).CreateMemberLevel(ctx, sqlcstore.CreateMemberLevelParams{
+	id, err := r.q(ctx).CreateMemberLevel(ctx, storesqlc.CreateMemberLevelParams{
 		TenantID: tenantID, Code: in.Code, Name: in.Name, MinGrowth: in.MinGrowth,
 		DiscountRate: in.DiscountRate, PointsRate: in.PointsRate, Benefits: in.Benefits,
 		IsDefault: in.IsDefault, Enabled: in.Enabled, Remark: in.Remark,
@@ -905,7 +944,7 @@ func (r *Repository) CreateLevel(ctx context.Context, tenantID uint64, in SaveLe
 }
 
 func (r *Repository) UpdateLevel(ctx context.Context, tenantID, levelID uint64, in SaveLevelInput, operatorID uint64) error {
-	affected, err := r.q(ctx).UpdateMemberLevel(ctx, sqlcstore.UpdateMemberLevelParams{
+	affected, err := r.q(ctx).UpdateMemberLevel(ctx, storesqlc.UpdateMemberLevelParams{
 		TenantID: tenantID, ID: int64(levelID), Name: in.Name, MinGrowth: in.MinGrowth,
 		DiscountRate: in.DiscountRate, PointsRate: in.PointsRate, Benefits: in.Benefits,
 		Enabled: in.Enabled, Remark: in.Remark, UpdatedBy: operatorID,
@@ -920,7 +959,7 @@ func (r *Repository) UpdateLevel(ctx context.Context, tenantID, levelID uint64, 
 		if err := r.q(ctx).ClearDefaultMemberLevels(ctx, tenantID); err != nil {
 			return mapMemberErr(err)
 		}
-		if _, err := r.q(ctx).SetMemberLevelDefault(ctx, sqlcstore.SetMemberLevelDefaultParams{
+		if _, err := r.q(ctx).SetMemberLevelDefault(ctx, storesqlc.SetMemberLevelDefaultParams{
 			TenantID: tenantID, ID: int64(levelID), UpdatedBy: operatorID,
 		}); err != nil {
 			return mapMemberErr(err)
@@ -930,7 +969,7 @@ func (r *Repository) UpdateLevel(ctx context.Context, tenantID, levelID uint64, 
 }
 
 func (r *Repository) SetLevelEnabled(ctx context.Context, tenantID, levelID uint64, enabled bool, operatorID uint64) error {
-	affected, err := r.q(ctx).SetMemberLevelEnabled(ctx, sqlcstore.SetMemberLevelEnabledParams{
+	affected, err := r.q(ctx).SetMemberLevelEnabled(ctx, storesqlc.SetMemberLevelEnabledParams{
 		TenantID: tenantID, ID: int64(levelID), Enabled: enabled, UpdatedBy: operatorID,
 	})
 	if err != nil {
@@ -959,7 +998,7 @@ func (r *Repository) SetLevelDefault(ctx context.Context, tenantID, levelID, ope
 	if err := r.q(ctx).ClearDefaultMemberLevels(ctx, tenantID); err != nil {
 		return mapMemberErr(err)
 	}
-	affected, err := r.q(ctx).SetMemberLevelDefault(ctx, sqlcstore.SetMemberLevelDefaultParams{
+	affected, err := r.q(ctx).SetMemberLevelDefault(ctx, storesqlc.SetMemberLevelDefaultParams{
 		TenantID: tenantID, ID: int64(levelID), UpdatedBy: operatorID,
 	})
 	if err != nil {
@@ -972,7 +1011,7 @@ func (r *Repository) SetLevelDefault(ctx context.Context, tenantID, levelID, ope
 }
 
 func (r *Repository) DeleteLevel(ctx context.Context, tenantID, levelID, operatorID uint64) error {
-	count, err := r.q(ctx).CountMembersOnLevel(ctx, sqlcstore.CountMembersOnLevelParams{
+	count, err := r.q(ctx).CountMembersOnLevel(ctx, storesqlc.CountMembersOnLevelParams{
 		TenantID: tenantID, LevelID: levelID,
 	})
 	if err != nil {
@@ -981,7 +1020,7 @@ func (r *Repository) DeleteLevel(ctx context.Context, tenantID, levelID, operato
 	if count > 0 {
 		return ErrLevelInUse
 	}
-	affected, err := r.q(ctx).SoftDeleteMemberLevel(ctx, sqlcstore.SoftDeleteMemberLevelParams{
+	affected, err := r.q(ctx).SoftDeleteMemberLevel(ctx, storesqlc.SoftDeleteMemberLevelParams{
 		TenantID: tenantID, ID: int64(levelID), UpdatedBy: operatorID,
 	})
 	if err != nil {
@@ -998,7 +1037,7 @@ func (r *Repository) DeleteLevel(ctx context.Context, tenantID, levelID, operato
 // ---------------------------------------------------------------------------
 
 func (r *Repository) GetLedgerByBiz(ctx context.Context, tenantID uint64, bizType, bizNo string) error {
-	_, err := r.q(ctx).GetMemberLedgerByBiz(ctx, sqlcstore.GetMemberLedgerByBizParams{
+	_, err := r.q(ctx).GetMemberLedgerByBiz(ctx, storesqlc.GetMemberLedgerByBizParams{
 		TenantID: tenantID, BizType: bizType, BizNo: bizNo,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -1007,7 +1046,7 @@ func (r *Repository) GetLedgerByBiz(ctx context.Context, tenantID uint64, bizTyp
 	return mapMemberErr(err)
 }
 
-func (r *Repository) InsertLedger(ctx context.Context, in sqlcstore.InsertMemberLedgerParams) error {
+func (r *Repository) InsertLedger(ctx context.Context, in storesqlc.InsertMemberLedgerParams) error {
 	return mapMemberErr(r.q(ctx).InsertMemberLedger(ctx, in))
 }
 
@@ -1021,14 +1060,14 @@ func (r *Repository) ListLedger(ctx context.Context, tenantID, memberUserID uint
 	if pageSize > 100 {
 		pageSize = 100
 	}
-	rows, err := r.q(ctx).ListMemberLedger(ctx, sqlcstore.ListMemberLedgerParams{
+	rows, err := r.q(ctx).ListMemberLedger(ctx, storesqlc.ListMemberLedgerParams{
 		TenantID: tenantID, MemberUserID: memberUserID,
 		Limit: int32(pageSize), Offset: int32((page - 1) * pageSize),
 	})
 	if err != nil {
 		return nil, 0, mapMemberErr(err)
 	}
-	total, err := r.q(ctx).CountMemberLedger(ctx, sqlcstore.CountMemberLedgerParams{
+	total, err := r.q(ctx).CountMemberLedger(ctx, storesqlc.CountMemberLedgerParams{
 		TenantID: tenantID, MemberUserID: memberUserID,
 	})
 	if err != nil {
@@ -1051,7 +1090,9 @@ func (r *Repository) ListLedger(ctx context.Context, tenantID, memberUserID uint
 }
 
 // ---------------------------------------------------------------------------
-// Social identity (user_type='member', core tables)
+// Social identity (user_type='member'). The sys_social_* tables are core-owned;
+// these methods delegate to the host's public helpers so the plugin never
+// generates models for core tables.
 // ---------------------------------------------------------------------------
 
 type MemberSocialProfile struct {
@@ -1063,58 +1104,46 @@ type MemberSocialProfile struct {
 	ProfileRaw       json.RawMessage
 }
 
-func (r *Repository) GetMemberProvider(ctx context.Context, providerID uint64) (sqlcstore.GetMemberAuthProviderRow, error) {
-	return r.q(ctx).GetMemberAuthProvider(ctx, int64(providerID))
+func (r *Repository) GetMemberProvider(ctx context.Context, providerID uint64) (store.SocialProviderAuth, error) {
+	return store.SocialProviderByID(ctx, r.db, providerID, "member")
 }
 
 func (r *Repository) FindMemberIdentityByExternal(ctx context.Context, providerID uint64, externalUserID string) (uint64, bool, error) {
-	row, err := r.q(ctx).GetMemberIdentityByExternal(ctx, sqlcstore.GetMemberIdentityByExternalParams{
-		ProviderID: providerID, ExternalUserID: externalUserID,
-	})
+	id, err := store.SocialIdentityUserByExternal(ctx, r.db, providerID, externalUserID, "member")
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, false, nil
 	}
 	if err != nil {
 		return 0, false, mapMemberErr(err)
 	}
-	return row, true, nil
+	return id, true, nil
 }
 
 func (r *Repository) FindMemberIdentityByUnion(ctx context.Context, providerType, unionID string) (uint64, bool, error) {
-	row, err := r.q(ctx).GetMemberIdentityByUnion(ctx, sqlcstore.GetMemberIdentityByUnionParams{
-		ProviderType: providerType, UnionID: unionID,
-	})
+	id, err := store.SocialIdentityUserByUnion(ctx, r.db, providerType, unionID, "member")
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, false, nil
 	}
 	if err != nil {
 		return 0, false, mapMemberErr(err)
 	}
-	return row, true, nil
+	return id, true, nil
 }
 
 func (r *Repository) InsertMemberIdentity(ctx context.Context, memberUserID uint64, profile MemberSocialProfile) error {
-	return mapMemberErr(r.q(ctx).InsertMemberIdentity(ctx, sqlcstore.InsertMemberIdentityParams{
-		UserID: memberUserID, ProviderID: profile.ProviderID,
+	return mapMemberErr(store.CreateSocialIdentity(ctx, r.db, store.SocialIdentityInput{
+		UserType: "member", UserID: memberUserID, ProviderID: profile.ProviderID,
 		ExternalUserID: profile.ExternalUserID, ExternalUsername: profile.ExternalUsername,
-		UnionID: profile.UnionID, AvatarUrl: profile.AvatarURL,
-		ProfileJson: profileJSON(profile.ProfileRaw),
+		UnionID: profile.UnionID, AvatarURL: profile.AvatarURL, ProfileJSON: profile.ProfileRaw,
 	}))
 }
 
-func profileJSON(raw json.RawMessage) pqtype.NullRawMessage {
-	if len(raw) == 0 {
-		return pqtype.NullRawMessage{}
-	}
-	return pqtype.NullRawMessage{RawMessage: raw, Valid: true}
-}
-
 func (r *Repository) CountMemberIdentities(ctx context.Context, memberUserID uint64) (int64, error) {
-	return r.q(ctx).CountMemberIdentitiesByUser(ctx, memberUserID)
+	return store.CountSocialIdentities(ctx, r.db, "member", memberUserID)
 }
 
 func (r *Repository) DeleteMemberIdentity(ctx context.Context, identityID uint64) error {
-	affected, err := r.q(ctx).DeleteMemberIdentity(ctx, int64(identityID))
+	affected, err := store.DeleteSocialIdentity(ctx, r.db, identityID, "member")
 	if err != nil {
 		return mapMemberErr(err)
 	}
@@ -1124,23 +1153,17 @@ func (r *Repository) DeleteMemberIdentity(ctx context.Context, identityID uint64
 	return nil
 }
 
-func (r *Repository) GetMemberIdentity(ctx context.Context, identityID uint64) (sqlcstore.GetMemberIdentityByIDRow, error) {
-	return r.q(ctx).GetMemberIdentityByID(ctx, int64(identityID))
+func (r *Repository) GetMemberIdentity(ctx context.Context, identityID uint64) (store.SocialIdentity, error) {
+	return store.SocialIdentityByID(ctx, r.db, identityID, "member")
 }
 
 // ---------------------------------------------------------------------------
 // Mappers
 // ---------------------------------------------------------------------------
 
-func mapMemberItem(row sqlcstore.ListMemberTenantLinksRow) MemberItem {
-	providers := make([]string, 0)
-	if row.SocialProviders != "" {
-		for _, provider := range strings.Split(row.SocialProviders, ",") {
-			if provider = strings.TrimSpace(provider); provider != "" {
-				providers = append(providers, provider)
-			}
-		}
-	}
+func mapMemberItem(row storesqlc.ListMemberTenantLinksRow, socialProviders []string) MemberItem {
+	providers := make([]string, 0, len(socialProviders))
+	providers = append(providers, socialProviders...)
 	item := MemberItem{
 		ID: row.MemberUserID, TenantID: row.TenantID, Nickname: row.Nickname,
 		Mobile: row.Mobile, Email: row.Email, SocialProviders: providers,
@@ -1161,7 +1184,7 @@ func mapMemberItem(row sqlcstore.ListMemberTenantLinksRow) MemberItem {
 	return item
 }
 
-func mapLevelItem(row sqlcstore.MemberLevel) LevelItem {
+func mapLevelItem(row storesqlc.MemberLevel) LevelItem {
 	benefits := row.Benefits
 	if len(benefits) == 0 {
 		benefits = json.RawMessage("[]")

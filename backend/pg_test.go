@@ -14,9 +14,9 @@ import (
 	"dragz-admin/backend/internal/app"
 	"dragz-admin/backend/internal/pkg/ctxkey"
 	"dragz-admin/backend/internal/store"
-	sqlcstore "dragz-admin/backend/internal/store/sqlc"
 	"dragz-admin/backend/migrations"
 	"dragz-admin/backend/platform/eventbus"
+	storesqlc "dragz-admin/backend/plugins/member/sqlc"
 )
 
 const (
@@ -186,16 +186,16 @@ $$;`); err != nil {
 			}
 		}
 	}
-	q := store.Queries(seedCtx, migrateDB)
+	q := queries(seedCtx, migrateDB)
 	for _, tenantID := range []uint64{tenantA, tenantB} {
-		if _, err := q.CreateMemberLevel(seedCtx, sqlcstore.CreateMemberLevelParams{
+		if _, err := q.CreateMemberLevel(seedCtx, storesqlc.CreateMemberLevelParams{
 			TenantID: tenantID, Code: "basic", Name: "普通会员", MinGrowth: 0,
 			DiscountRate: "100.00", PointsRate: "1.00", Benefits: []byte(`[]`),
 			IsDefault: true, Enabled: true,
 		}); err != nil {
 			t.Fatalf("seed default level: %v", err)
 		}
-		if _, err := q.CreateMemberLevel(seedCtx, sqlcstore.CreateMemberLevelParams{
+		if _, err := q.CreateMemberLevel(seedCtx, storesqlc.CreateMemberLevelParams{
 			TenantID: tenantID, Code: "gold", Name: "黄金会员", MinGrowth: 100,
 			DiscountRate: "95.00", PointsRate: "2.00", Benefits: []byte(`[]`),
 			Enabled: true,
@@ -275,7 +275,7 @@ func TestMemberP1EndToEndAgainstPostgres(t *testing.T) {
 
 	// 3. ApplyValue: idempotency, upgrade boundary, append-only ledger.
 	ctxAdjust, txAdjust := txCtxFor(t, appCtx.DB, tenantA, false)
-	qAdjust := store.Queries(ctxAdjust, appCtx.DB)
+	qAdjust := queries(ctxAdjust, appCtx.DB)
 	res, err := svc.ApplyValue(ctxAdjust, qAdjust, ApplyValueInput{
 		TenantID: tenantA, MemberUserID: memberID, BizType: BizAdminAdjust,
 		BizNo: "adj-1", PointsDelta: 150, GrowthDelta: 120, Remark: "活动补偿",
@@ -535,7 +535,7 @@ func TestApplyValueConcurrentAgainstPostgres(t *testing.T) {
 			}
 			defer func() { _ = workerTx.Rollback() }()
 			c := ctxkey.WithTx(base, workerTx.Tx)
-			res, err := svc.ApplyValue(c, store.Queries(c, appCtx.DB), ApplyValueInput{
+			res, err := svc.ApplyValue(c, queries(c, appCtx.DB), ApplyValueInput{
 				TenantID: tenantA, MemberUserID: m.ID, BizType: BizAdminAdjust,
 				BizNo: "concurrent-1", PointsDelta: 5, GrowthDelta: 5,
 			})

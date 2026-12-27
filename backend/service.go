@@ -14,8 +14,8 @@ import (
 
 	"dragz-admin/backend/internal/app"
 	"dragz-admin/backend/internal/store"
-	sqlcstore "dragz-admin/backend/internal/store/sqlc"
 	"dragz-admin/backend/platform/eventbus"
+	storesqlc "dragz-admin/backend/plugins/member/sqlc"
 )
 
 const (
@@ -87,11 +87,11 @@ func addInt64(a, b int64) (int64, bool) {
 // ApplyValue locks the membership row, enforces idempotency on biz_no, computes
 // the new balance and level, updates the row and appends one ledger entry. It
 // must run inside a tenant transaction (request hook or platformTx).
-func (s *Service) ApplyValue(ctx context.Context, q *sqlcstore.Queries, in ApplyValueInput) (ApplyValueResult, error) {
+func (s *Service) ApplyValue(ctx context.Context, q *storesqlc.Queries, in ApplyValueInput) (ApplyValueResult, error) {
 	if in.TenantID == 0 || in.MemberUserID == 0 {
 		return ApplyValueResult{}, ErrTenantRequired
 	}
-	link, err := q.GetMemberTenantLinkForUpdate(ctx, sqlcstore.GetMemberTenantLinkForUpdateParams{
+	link, err := q.GetMemberTenantLinkForUpdate(ctx, storesqlc.GetMemberTenantLinkForUpdateParams{
 		TenantID: in.TenantID, MemberUserID: in.MemberUserID,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -101,7 +101,7 @@ func (s *Service) ApplyValue(ctx context.Context, q *sqlcstore.Queries, in Apply
 		return ApplyValueResult{}, mapMemberErr(err)
 	}
 	if in.BizNo != "" {
-		_, err := q.GetMemberLedgerByBiz(ctx, sqlcstore.GetMemberLedgerByBizParams{
+		_, err := q.GetMemberLedgerByBiz(ctx, storesqlc.GetMemberLedgerByBizParams{
 			TenantID: in.TenantID, BizType: in.BizType, BizNo: in.BizNo,
 		})
 		if err == nil {
@@ -131,7 +131,7 @@ func (s *Service) ApplyValue(ctx context.Context, q *sqlcstore.Queries, in Apply
 	}
 
 	levelID := link.LevelID
-	qualified, err := q.GetHighestQualifiedMemberLevel(ctx, sqlcstore.GetHighestQualifiedMemberLevelParams{
+	qualified, err := q.GetHighestQualifiedMemberLevel(ctx, storesqlc.GetHighestQualifiedMemberLevelParams{
 		TenantID: in.TenantID, MinGrowth: newGrowth,
 	})
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -141,7 +141,7 @@ func (s *Service) ApplyValue(ctx context.Context, q *sqlcstore.Queries, in Apply
 		levelID = uint64(qualified)
 	}
 
-	if err := q.UpdateMemberBalances(ctx, sqlcstore.UpdateMemberBalancesParams{
+	if err := q.UpdateMemberBalances(ctx, storesqlc.UpdateMemberBalancesParams{
 		TenantID: in.TenantID, MemberUserID: in.MemberUserID,
 		Points: newPoints, Growth: newGrowth, LevelID: levelID,
 	}); err != nil {
@@ -151,7 +151,7 @@ func (s *Service) ApplyValue(ctx context.Context, q *sqlcstore.Queries, in Apply
 	if levelID != 0 {
 		levelAfter = sql.NullInt64{Int64: int64(levelID), Valid: true}
 	}
-	if err := q.InsertMemberLedger(ctx, sqlcstore.InsertMemberLedgerParams{
+	if err := q.InsertMemberLedger(ctx, storesqlc.InsertMemberLedgerParams{
 		TenantID: in.TenantID, MemberUserID: in.MemberUserID,
 		BizType: in.BizType, BizNo: in.BizNo,
 		PointsDelta: in.PointsDelta, GrowthDelta: in.GrowthDelta,
@@ -168,7 +168,7 @@ func (s *Service) ApplyValue(ctx context.Context, q *sqlcstore.Queries, in Apply
 
 // Adjust applies a manual admin adjustment in the request transaction.
 func (s *Service) Adjust(ctx context.Context, tenantID, memberUserID uint64, pointsDelta, growthDelta int64, remark string, operatorID uint64) (ApplyValueResult, error) {
-	q := store.Queries(ctx, s.app.DB)
+	q := queries(ctx, s.app.DB)
 	return s.ApplyValue(ctx, q, ApplyValueInput{
 		TenantID: tenantID, MemberUserID: memberUserID,
 		BizType: BizAdminAdjust, BizNo: "",
@@ -191,18 +191,18 @@ func (s *Service) JoinMember(ctx context.Context, tenantID uint64, mobile, sourc
 	if source != SourceManual && source != SourceImport && source != SourceRegister && source != SourceOrder {
 		return MemberItem{}, ErrFieldsInvalid
 	}
-	q := store.Queries(ctx, s.app.DB)
+	q := queries(ctx, s.app.DB)
 	user, err := q.GetMemberUserByMobile(ctx, mobile)
 	created := false
 	if errors.Is(err, sql.ErrNoRows) {
-		id, createErr := q.CreateMemberUser(ctx, sqlcstore.CreateMemberUserParams{Mobile: mobile})
+		id, createErr := q.CreateMemberUser(ctx, storesqlc.CreateMemberUserParams{Mobile: mobile})
 		if errors.Is(createErr, ErrMobileTaken) {
 			user, err = q.GetMemberUserByMobile(ctx, mobile)
 		} else if createErr != nil {
 			return MemberItem{}, createErr
 		} else {
 			created = true
-			user = sqlcstore.MemberUser{ID: int64(id), Mobile: mobile, Enabled: true}
+			user = storesqlc.MemberUser{ID: int64(id), Mobile: mobile, Enabled: true}
 			err = nil
 		}
 	}
@@ -217,7 +217,7 @@ func (s *Service) JoinMember(ctx context.Context, tenantID uint64, mobile, sourc
 	if err != nil {
 		return MemberItem{}, mapMemberErr(err)
 	}
-	link, err := q.GetMemberTenantLink(ctx, sqlcstore.GetMemberTenantLinkParams{
+	link, err := q.GetMemberTenantLink(ctx, storesqlc.GetMemberTenantLinkParams{
 		TenantID: tenantID, MemberUserID: memberUserID,
 	})
 	if err == nil {
@@ -228,10 +228,10 @@ func (s *Service) JoinMember(ctx context.Context, tenantID uint64, mobile, sourc
 		// enabled levels, refresh joined_at and source.
 		levelID := uint64(defaultLevel.ID)
 		if qualified, qErr := q.GetHighestQualifiedMemberLevel(ctx,
-			sqlcstore.GetHighestQualifiedMemberLevelParams{TenantID: tenantID, MinGrowth: link.Growth}); qErr == nil && qualified > 0 {
+			storesqlc.GetHighestQualifiedMemberLevelParams{TenantID: tenantID, MinGrowth: link.Growth}); qErr == nil && qualified > 0 {
 			levelID = uint64(qualified)
 		}
-		affected, err := q.ReviveMemberTenantLink(ctx, sqlcstore.ReviveMemberTenantLinkParams{
+		affected, err := q.ReviveMemberTenantLink(ctx, storesqlc.ReviveMemberTenantLinkParams{
 			TenantID: tenantID, MemberUserID: memberUserID, LevelID: levelID,
 			Source: source, UpdatedBy: operatorID,
 		})
@@ -242,7 +242,7 @@ func (s *Service) JoinMember(ctx context.Context, tenantID uint64, mobile, sourc
 			return MemberItem{}, ErrNotFound
 		}
 	} else if errors.Is(err, sql.ErrNoRows) {
-		affected, err := q.InsertMemberTenantLink(ctx, sqlcstore.InsertMemberTenantLinkParams{
+		affected, err := q.InsertMemberTenantLink(ctx, storesqlc.InsertMemberTenantLinkParams{
 			TenantID: tenantID, MemberUserID: memberUserID, LevelID: uint64(defaultLevel.ID),
 			Source: source, Remark: remark, CreatedBy: operatorID,
 		})
@@ -276,7 +276,7 @@ func (s *Service) BindMemberMobile(ctx context.Context, memberUserID uint64, mob
 	if mobile == "" {
 		return errors.New("member: mobile is required")
 	}
-	q := store.Queries(ctx, s.app.DB)
+	q := queries(ctx, s.app.DB)
 	existing, err := q.GetMemberUserByMobile(ctx, mobile)
 	if err == nil && existing.ID != int64(memberUserID) {
 		return ErrMobileTaken
@@ -308,8 +308,8 @@ func (s *Service) RegisterSocialIdentity(ctx context.Context, tenantID uint64, p
 	if tenantID == 0 || profile.ProviderID == 0 || profile.ExternalUserID == "" {
 		return 0, errors.New("member: invalid social profile")
 	}
-	q := store.Queries(ctx, s.app.DB)
-	id, err := q.CreateMemberUser(ctx, sqlcstore.CreateMemberUserParams{
+	q := queries(ctx, s.app.DB)
+	id, err := q.CreateMemberUser(ctx, storesqlc.CreateMemberUserParams{
 		Mobile: "", Nickname: profile.ExternalUsername,
 	})
 	if err != nil {
@@ -323,7 +323,7 @@ func (s *Service) RegisterSocialIdentity(ctx context.Context, tenantID uint64, p
 	if err != nil {
 		return 0, mapMemberErr(err)
 	}
-	affected, err := q.InsertMemberTenantLink(ctx, sqlcstore.InsertMemberTenantLinkParams{
+	affected, err := q.InsertMemberTenantLink(ctx, storesqlc.InsertMemberTenantLinkParams{
 		TenantID: tenantID, MemberUserID: memberUserID, LevelID: uint64(defaultLevel.ID),
 		Source: SourceRegister, CreatedBy: 0,
 	})
@@ -557,7 +557,7 @@ func (s *Service) onOrderPaid(ctx context.Context, ev eventbus.Event) error {
 		logx.Errorf("member: %s calc earn: %v", EventOrderPaid, err)
 		return nil
 	}
-	res, err := s.ApplyValue(txCtx, store.Queries(txCtx, tx), ApplyValueInput{
+	res, err := s.ApplyValue(txCtx, queries(txCtx, s.app.DB), ApplyValueInput{
 		TenantID: tenantID, MemberUserID: memberUserID,
 		BizType: BizOrderEarn, BizNo: orderNo,
 		PointsDelta: points, GrowthDelta: growth,
@@ -613,7 +613,7 @@ func (s *Service) onOrderRefunded(ctx context.Context, ev eventbus.Event) error 
 		logx.Errorf("member: %s calc earn: %v", EventOrderRefunded, err)
 		return nil
 	}
-	res, err := s.ApplyValue(txCtx, store.Queries(txCtx, tx), ApplyValueInput{
+	res, err := s.ApplyValue(txCtx, queries(txCtx, s.app.DB), ApplyValueInput{
 		TenantID: tenantID, MemberUserID: memberUserID,
 		BizType: BizOrderRefund, BizNo: refundNo,
 		PointsDelta: -points, GrowthDelta: -growth,
@@ -626,14 +626,14 @@ func (s *Service) onOrderRefunded(ctx context.Context, ev eventbus.Event) error 
 	if err != nil {
 		// No negative balance: clamp both deltas and record what was actually
 		// deducted. Growth/points are floored to zero inside ApplyValue.
-		link, lErr := store.Queries(txCtx, tx).GetMemberTenantLink(txCtx, sqlcstore.GetMemberTenantLinkParams{
+		link, lErr := queries(txCtx, s.app.DB).GetMemberTenantLink(txCtx, storesqlc.GetMemberTenantLinkParams{
 			TenantID: tenantID, MemberUserID: memberUserID,
 		})
 		if lErr != nil {
 			logx.Errorf("member: %s clamp read: %v", EventOrderRefunded, lErr)
 			return nil
 		}
-		res, err = s.ApplyValue(txCtx, store.Queries(txCtx, tx), ApplyValueInput{
+		res, err = s.ApplyValue(txCtx, queries(txCtx, s.app.DB), ApplyValueInput{
 			TenantID: tenantID, MemberUserID: memberUserID,
 			BizType: BizOrderRefund, BizNo: refundNo,
 			PointsDelta: -link.Points, GrowthDelta: -link.Growth,
