@@ -1,5 +1,5 @@
 // Shared member API client and types. Assembled to
-// src/plugins/member/shared/member.ts by `dragzer-build assemble`; pages import
+// src/plugins/member/shared/member.ts by `dzb assemble`; pages import
 // it through `@/plugins/member/shared/member` (never from the host's src/api/).
 import { apiDelete, apiGet } from "@/api/request";
 import type { UserSocialBinding } from "@/api/system";
