@@ -11,10 +11,10 @@ import (
 
 	"github.com/zeromicro/go-zero/core/logx"
 
-	"dragz-admin/backend/internal/app"
-	"dragz-admin/backend/internal/pkg/ctxkey"
-	"dragz-admin/backend/internal/store"
-	storesqlc "dragz-admin/backend/plugins/member/sqlc"
+	"dragz-admin/server/internal/app"
+	"dragz-admin/server/internal/pkg/ctxkey"
+	"dragz-admin/server/internal/store"
+	storesqlc "dragz-admin/server/plugins/member/sqlc"
 )
 
 var (

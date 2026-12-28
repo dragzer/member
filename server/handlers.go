@@ -12,11 +12,11 @@ import (
 
 	"github.com/zeromicro/go-zero/rest/pathvar"
 
-	"dragz-admin/backend/internal/app"
-	"dragz-admin/backend/internal/auditlog"
-	"dragz-admin/backend/internal/pkg/ctxkey"
-	apierrors "dragz-admin/backend/internal/pkg/errors"
-	"dragz-admin/backend/platform/httpx"
+	"dragz-admin/server/internal/app"
+	"dragz-admin/server/internal/auditlog"
+	"dragz-admin/server/internal/pkg/ctxkey"
+	apierrors "dragz-admin/server/internal/pkg/errors"
+	"dragz-admin/server/platform/httpx"
 )
 
 func service(ctx *app.Context) *Service { return NewService(ctx, ctx.DB) }

@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"dragz-admin/backend/internal/app"
-	"dragz-admin/backend/internal/pkg/ctxkey"
-	"dragz-admin/backend/internal/store"
-	"dragz-admin/backend/migrations"
-	"dragz-admin/backend/platform/eventbus"
-	storesqlc "dragz-admin/backend/plugins/member/sqlc"
+	"dragz-admin/server/internal/app"
+	"dragz-admin/server/internal/pkg/ctxkey"
+	"dragz-admin/server/internal/store"
+	"dragz-admin/server/migrations"
+	"dragz-admin/server/platform/eventbus"
+	storesqlc "dragz-admin/server/plugins/member/sqlc"
 )
 
 const (

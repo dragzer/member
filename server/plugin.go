@@ -14,8 +14,8 @@ import (
 	"path"
 	"strings"
 
-	"dragz-admin/backend/internal/app"
-	"dragz-admin/backend/internal/plugin"
+	"dragz-admin/server/internal/app"
+	"dragz-admin/server/internal/plugin"
 )
 
 //go:embed migrations/*.sql

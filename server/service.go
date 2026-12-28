@@ -12,10 +12,10 @@ import (
 
 	"github.com/zeromicro/go-zero/core/logx"
 
-	"dragz-admin/backend/internal/app"
-	"dragz-admin/backend/internal/store"
-	"dragz-admin/backend/platform/eventbus"
-	storesqlc "dragz-admin/backend/plugins/member/sqlc"
+	"dragz-admin/server/internal/app"
+	"dragz-admin/server/internal/store"
+	"dragz-admin/server/platform/eventbus"
+	storesqlc "dragz-admin/server/plugins/member/sqlc"
 )
 
 const (
