@@ -10,6 +10,16 @@ dragz 会员中心插件（`member`，版本 0.1.0）。
 - 依赖：`system`（宿主引擎内置）
 - 宿主仓库：[dragzer/system](https://github.com/dragzer/system)
 
+## 界面预览
+
+| 会员列表 | 会员等级 |
+| --- | --- |
+| ![会员列表](images/cn/01-member-list.png) | ![会员等级](images/cn/02-member-level.png) |
+
+| 租户身份 |
+| --- |
+| ![租户身份](images/cn/03-member-accounts.png) |
+
 ## 目录
 
 ```

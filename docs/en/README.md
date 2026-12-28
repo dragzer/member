@@ -10,6 +10,16 @@ dragz membership center plugin (`member`, version 0.1.0).
 - Depends on: `system` (built into the host engine)
 - Host repository: [dragzer/system](https://github.com/dragzer/system)
 
+## Preview
+
+| Member List | Member Levels |
+| --- | --- |
+| ![Member List](../../images/en/01-member-list.png) | ![Member Levels](../../images/en/02-member-level.png) |
+
+| Tenant Identities |
+| --- |
+| ![Tenant Identities](../../images/en/03-member-accounts.png) |
+
 ## Layout
 
 ```
