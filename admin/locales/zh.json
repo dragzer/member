@@ -10,8 +10,6 @@
       "deleteBlockedMemberships": "该会员仍关联租户，请先在租户会员中移出后再删除",
       "disableConfirm": "停用后该会员将无法登录任何租户，确认停用「{{name}}」吗？",
       "nicknameTooLong": "昵称不能超过 64 个字符",
-      "mobileRequired": "请输入手机号",
-      "mobileEditHint": "编辑时留空表示不修改手机号",
       "mobileTooLong": "手机号不能超过 32 个字符",
       "remarkTooLong": "备注不能超过 500 个字符"
     },

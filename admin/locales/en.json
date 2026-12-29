@@ -10,8 +10,6 @@
       "deleteBlockedMemberships": "This member still belongs to tenants. Remove them from each tenant's tenant members first.",
       "disableConfirm": "Disabling this member blocks sign-in in every tenant. Disable \"{{name}}\"?",
       "nicknameTooLong": "Nickname must be at most 64 characters",
-      "mobileRequired": "Enter a mobile number",
-      "mobileEditHint": "Leave blank while editing to keep the current mobile number",
       "mobileTooLong": "Mobile number must be at most 32 characters",
       "remarkTooLong": "Remark must be at most 500 characters"
     },

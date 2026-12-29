@@ -9,7 +9,6 @@ import {
 } from '@/api/system';
 import {
   getMemberAccountApi,
-  unbindMemberAccountSocialApi,
   type MemberAccountDetail,
   type MemberAccountMembership,
 } from '@/plugins/member/shared/member';
@@ -29,10 +28,7 @@ import { emailError, formValidator } from '@/utils/user-validation';
 import { SuperAdminDenied } from '@/pages/platform/super-admin';
 import { enabledField } from '@/pages/system/resource-page';
 import { accountSearchFilters } from '@/pages/system/account-filters';
-import {
-  SocialBindingsCell,
-  SocialBindingsSection,
-} from '@/pages/system/SocialBindingCards';
+import { SocialBindingsCell } from '@/pages/system/SocialBindingCards';
 import { UserDetailDrawer } from '@/pages/system/UserDetailDrawer';
 
 function sourceLabel(t: (key: string) => string, source: string) {
@@ -257,19 +253,8 @@ function MemberAccountsConsole() {
     {
       key: 'mobile',
       label: t('pages.profile.mobile'),
-      extra: ({ editing }) =>
-        editing ? t('pages.member_account.mobileEditHint') : undefined,
-      requiredWhen: ({ editing }) => !editing,
-      rules: ({ editing }) => [
-        ...(editing
-          ? []
-          : [
-              {
-                required: true,
-                whitespace: true,
-                message: t('pages.member_account.mobileRequired'),
-              },
-            ]),
+      required: true,
+      rules: [
         { max: 32, message: t('pages.member_account.mobileTooLong') },
       ],
     },
@@ -312,38 +297,13 @@ function MemberAccountsConsole() {
     <>
       <ResourceCrudPage
         columns={columns}
-        createCode="member:user:create"
+        createCode="member:account:create"
         defaultValues={{ gender: 0, enabled: true }}
-        deleteCode="member:user:delete"
+        deleteCode="member:account:delete"
         deleteDisabled={(record) => Number(record.membershipCount ?? 0) > 0}
         deleteDisabledReason={() =>
           t('pages.member_account.deleteBlockedMemberships')
         }
-        drawerExtra={({ editing, reloadDetail, reloadList }) => {
-          if (!editing) return null;
-          const bindings = Array.isArray(editing.socialBindings)
-            ? (editing.socialBindings as UserSocialBinding[])
-            : [];
-          return (
-            <SocialBindingsSection
-              bindings={bindings}
-              canUnbind
-              user={{
-                id: Number(editing.id),
-                username: String(
-                  editing.nickname || editing.mobile || editing.id,
-                ),
-              }}
-              onUnbind={async (user, binding) => {
-                await unbindMemberAccountSocialApi(Number(user.id), binding.id);
-              }}
-              onUnbound={async () => {
-                await reloadDetail();
-                await reloadList();
-              }}
-            />
-          );
-        }}
         endpoint="/member/accounts"
         extraSearchFilters={extraSearchFilters}
         fields={fields}
@@ -373,7 +333,7 @@ function MemberAccountsConsole() {
               })
         }
         title={t('pages.member_account.title')}
-        updateCode="member:user:update"
+        updateCode="member:account:update"
       />
       <FilePreviewOverlay
         file={previewFile}

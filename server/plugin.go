@@ -116,15 +116,16 @@ func (Plugin) Routes() []plugin.Route {
 		{Method: http.MethodDelete, Path: "/api/member/levels/:id", Permission: "member:level:delete", MenuCode: "member_level", MenuName: "删除会员等级", Handler: deleteLevelHandler},
 
 		// Platform console: global member account management (member_user).
-		// Platform-gated routes write global data; they create no permission
-		// buttons, so only the super administrator reaches them.
-		{Method: http.MethodGet, Path: "/api/member/accounts", Platform: true, Handler: listAccountsHandler},
-		{Method: http.MethodPost, Path: "/api/member/accounts", Platform: true, AuditModule: "member.account", AuditAction: "create", Handler: createAccountHandler},
-		{Method: http.MethodGet, Path: "/api/member/accounts/:id", Platform: true, Handler: getAccountHandler},
-		{Method: http.MethodPut, Path: "/api/member/accounts/:id", Platform: true, AuditModule: "member.account", AuditAction: "update", Handler: updateAccountHandler},
-		{Method: http.MethodPut, Path: "/api/member/accounts/:id/mobile", Platform: true, AuditModule: "member.account", AuditAction: "update", Handler: updateAccountMobileHandler},
-		{Method: http.MethodPut, Path: "/api/member/accounts/:id/enabled", Platform: true, AuditModule: "member.account", AuditAction: "update", Handler: setAccountEnabledHandler},
-		{Method: http.MethodDelete, Path: "/api/member/accounts/:id", Platform: true, AuditModule: "member.account", AuditAction: "delete", Handler: deleteAccountHandler},
+		// Platform-gated, with member:account:* buttons under member_account
+		// (mirroring 平台用户); platform plans refuse the platform subtree, so
+		// no tenant role can ever be granted these buttons.
+		{Method: http.MethodGet, Path: "/api/member/accounts", Platform: true, Permission: "member:account:query", MenuCode: "member_account", MenuName: "查询平台会员", Handler: listAccountsHandler},
+		{Method: http.MethodPost, Path: "/api/member/accounts", Platform: true, Permission: "member:account:create", MenuCode: "member_account", MenuName: "新增平台会员", AuditModule: "member.account", AuditAction: "create", Handler: createAccountHandler},
+		{Method: http.MethodGet, Path: "/api/member/accounts/:id", Platform: true, Permission: "member:account:detail", MenuCode: "member_account", MenuName: "查看平台会员详情", Handler: getAccountHandler},
+		{Method: http.MethodPut, Path: "/api/member/accounts/:id", Platform: true, Permission: "member:account:update", MenuCode: "member_account", MenuName: "修改平台会员", AuditModule: "member.account", AuditAction: "update", Handler: updateAccountHandler},
+		{Method: http.MethodPut, Path: "/api/member/accounts/:id/mobile", Platform: true, Permission: "member:account:update", MenuCode: "member_account", MenuName: "修改平台会员", AuditModule: "member.account", AuditAction: "update", Handler: updateAccountMobileHandler},
+		{Method: http.MethodPut, Path: "/api/member/accounts/:id/enabled", Platform: true, Permission: "member:account:status", MenuCode: "member_account", MenuName: "修改平台会员状态", AuditModule: "member.account", AuditAction: "update", Handler: setAccountEnabledHandler},
+		{Method: http.MethodDelete, Path: "/api/member/accounts/:id", Platform: true, Permission: "member:account:delete", MenuCode: "member_account", MenuName: "删除平台会员", AuditModule: "member.account", AuditAction: "delete", Handler: deleteAccountHandler},
 		{Method: http.MethodDelete, Path: "/api/member/accounts/:id/social-bindings/:bindingId", Platform: true, AuditModule: "member.account", AuditAction: "unbind_oauth", Handler: unbindAccountSocialHandler},
 	}
 }

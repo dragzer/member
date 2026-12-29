@@ -16,7 +16,6 @@ const apiMocks = vi.hoisted(() => ({
   getMemberAccountApi: vi.fn(),
   getResourceApi: vi.fn(),
   listResourceApi: vi.fn(),
-  unbindMemberAccountSocialApi: vi.fn(),
   updateResourceApi: vi.fn(),
   updateResourceEnabledApi: vi.fn(),
   updateResourceVisibleApi: vi.fn(),
@@ -36,7 +35,6 @@ vi.mock('@/api/system', () => ({
 
 vi.mock('@/plugins/member/shared/member', () => ({
   getMemberAccountApi: apiMocks.getMemberAccountApi,
-  unbindMemberAccountSocialApi: apiMocks.unbindMemberAccountSocialApi,
 }));
 
 vi.mock('@/stores/access', async (importOriginal) => ({
@@ -164,7 +162,6 @@ describe('MemberAccountsPage', () => {
     apiMocks.updateResourceApi.mockResolvedValue(undefined);
     apiMocks.updateResourceEnabledApi.mockResolvedValue(undefined);
     apiMocks.deleteResourceApi.mockResolvedValue(undefined);
-    apiMocks.unbindMemberAccountSocialApi.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -317,7 +314,7 @@ describe('MemberAccountsPage', () => {
     );
   });
 
-  it('unbinds a social identity from the edit drawer through the member route', async () => {
+  it('requires a mobile number when editing a platform member, just like creating one', async () => {
     render(
       <StrictMode>
         <MemberAccountsPage />
@@ -328,17 +325,39 @@ describe('MemberAccountsPage', () => {
       expect(apiMocks.getResourceApi).toHaveBeenCalledWith('/member/accounts/5'),
     );
 
-    expect(await screen.findByText('wx-user')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '解绑' }));
-    await screen.findByText('解绑后该用户将无法再使用此社交账号登录。');
-    const confirmButtons = screen.getAllByRole('button', { name: /解\s*绑/ });
-    fireEvent.click(confirmButtons[confirmButtons.length - 1]);
+    const mobileInput = await screen.findByLabelText(/手机号/, {
+      selector: 'input',
+    });
+    fireEvent.change(mobileInput, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(apiMocks.updateResourceApi).not.toHaveBeenCalled();
 
+    fireEvent.change(mobileInput, { target: { value: '13900002222' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
     await waitFor(() =>
-      expect(apiMocks.unbindMemberAccountSocialApi).toHaveBeenCalledWith(5, 3),
+      expect(apiMocks.updateResourceApi).toHaveBeenCalledWith(
+        '/member/accounts',
+        5,
+        expect.objectContaining({ mobile: '13900002222', nickname: '小明' }),
+      ),
     );
+  });
+
+  it('does not show the social bindings section in the edit drawer', async () => {
+    render(
+      <StrictMode>
+        <MemberAccountsPage />
+      </StrictMode>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '修改' }));
     await waitFor(() =>
-      expect(apiMocks.listResourceApi.mock.calls.length).toBeGreaterThanOrEqual(2),
+      expect(apiMocks.getResourceApi).toHaveBeenCalledWith('/member/accounts/5'),
     );
+
+    // The list column still shows binding tags; only the edit drawer omits them.
+    expect(screen.getAllByText('微信扫码').length).toBeGreaterThan(0);
+    expect(screen.queryByText('wx-user')).toBeNull();
+    expect(screen.queryByRole('button', { name: '解绑' })).toBeNull();
   });
 });

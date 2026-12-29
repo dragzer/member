@@ -97,7 +97,7 @@ The plugin declares 4 menu nodes in `Meta.Menus`:
 | `member_level` | Member Levels | page | `member` | `/member/level` | `/member/level` |
 | `member_account` | Platform Members | page | `platform` | `/platform/members` | `/member/accounts` |
 
-Note that "Platform Members" sits under the `platform` (Platform Administration) subtree and is **accessible only to platform super-admins** (endpoint `Platform: true` with an explicit comment that no permission button is generated), and is not part of tenant plans; "Tenant Members" and "Member Levels" are authorized within tenants via permission buttons.
+Note that "Platform Members" sits under the `platform` (Platform Administration) subtree: its endpoints are `Platform: true` and generate `member:account:*` buttons under `member_account`, **available only on the platform side and excluded from tenant plans**; "Tenant Members" and "Member Levels" are authorized within tenants via `member:user:*` / `member:level:*` buttons.
 
 ## 5. Endpoint inventory
 
@@ -120,18 +120,20 @@ Note that "Platform Members" sits under the `platform` (Platform Administration)
 | Set as default level | PUT | `/api/member/levels/:id/default` | `member:level:default` | `member_level` |
 | Delete level | DELETE | `/api/member/levels/:id` | `member:level:delete` | `member_level` |
 
-### 5.2 Platform member account endpoints (`Platform: true`, no permission button, super-admin only)
+### 5.2 Platform member account endpoints (`Platform: true`, buttons under `member_account`)
 
-| Function | Method | Path | Audit action (module `member.account`) |
-| --- | --- | --- | --- |
-| Paginated platform accounts | GET | `/api/member/accounts` | Not audited (GET) |
-| Create platform member account | POST | `/api/member/accounts` | `create` |
-| Platform member detail | GET | `/api/member/accounts/:id` | Not audited (GET) |
-| Update platform member profile | PUT | `/api/member/accounts/:id` | `update` |
-| Change mobile number | PUT | `/api/member/accounts/:id/mobile` | `update` |
-| Enable/disable platform member | PUT | `/api/member/accounts/:id/enabled` | `update` |
-| Delete platform member account | DELETE | `/api/member/accounts/:id` | `delete` |
-| Unbind platform member social identity | DELETE | `/api/member/accounts/:id/social-bindings/:bindingId` | `unbind_oauth` |
+| Function | Method | Path | Permission | Audit action (module `member.account`) |
+| --- | --- | --- | --- | --- |
+| Paginated platform accounts | GET | `/api/member/accounts` | `member:account:query` | Not audited (GET) |
+| Create platform member account | POST | `/api/member/accounts` | `member:account:create` | `create` |
+| Platform member detail | GET | `/api/member/accounts/:id` | `member:account:detail` | Not audited (GET) |
+| Update platform member profile | PUT | `/api/member/accounts/:id` | `member:account:update` | `update` |
+| Change mobile number | PUT | `/api/member/accounts/:id/mobile` | `member:account:update` | `update` |
+| Enable/disable platform member | PUT | `/api/member/accounts/:id/enabled` | `member:account:status` | `update` |
+| Delete platform member account | DELETE | `/api/member/accounts/:id` | `member:account:delete` | `delete` |
+| Unbind platform member social identity | DELETE | `/api/member/accounts/:id/social-bindings/:bindingId` | none (super-admin only) | `unbind_oauth` |
+
+The edit drawer no longer shows social bindings; the list still displays read-only binding tags.
 
 ## 6. Domain events published by the member plugin
 
