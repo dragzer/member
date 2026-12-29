@@ -378,13 +378,13 @@ func TestSocialUserTypeIsolationAgainstPostgres(t *testing.T) {
 	// One admin provider and one member provider.
 	var adminProviderID, memberProviderID uint64
 	if err := appCtx.PlatformDB.QueryRowContext(ctx,
-		`INSERT INTO sys_social_provider (user_type, provider_type, name, client_id, client_secret_encrypted, callback_url)
-		 VALUES ('admin', 'wechat', '后台微信', 'admin-id', 'secret', 'https://example.com/admin') RETURNING id`).Scan(&adminProviderID); err != nil {
+		`INSERT INTO sys_social_provider (user_type, provider_type, client_id, client_secret_encrypted, callback_url)
+		 VALUES ('admin', 'wechat', 'admin-id', 'secret', 'https://example.com/admin') RETURNING id`).Scan(&adminProviderID); err != nil {
 		t.Fatalf("admin provider: %v", err)
 	}
 	if err := appCtx.PlatformDB.QueryRowContext(ctx,
-		`INSERT INTO sys_social_provider (user_type, provider_type, name, client_id, client_secret_encrypted, callback_url)
-		 VALUES ('member', 'wechat_mini', '会员小程序', 'member-id', 'secret', 'https://example.com/member') RETURNING id`).Scan(&memberProviderID); err != nil {
+		`INSERT INTO sys_social_provider (user_type, provider_type, client_id, client_secret_encrypted, callback_url)
+		 VALUES ('member', 'wechat_mini', 'member-id', 'secret', 'https://example.com/member') RETURNING id`).Scan(&memberProviderID); err != nil {
 		t.Fatalf("member provider: %v", err)
 	}
 
@@ -442,8 +442,8 @@ func TestSocialUserTypeIsolationAgainstPostgres(t *testing.T) {
 	// via uk_social_user_external; the member identity lookup uses union_id.
 	var gbID uint64
 	if err := appCtx.PlatformDB.QueryRowContext(ctx,
-		`INSERT INTO sys_social_provider (user_type, provider_type, name, client_id, client_secret_encrypted, callback_url)
-		 VALUES ('member', 'wechat_mp', '会员公众号', 'mp-id', 'secret', 'https://example.com/mp') RETURNING id`).Scan(&gbID); err != nil {
+		`INSERT INTO sys_social_provider (user_type, provider_type, client_id, client_secret_encrypted, callback_url)
+		 VALUES ('member', 'wechat_mp', 'mp-id', 'secret', 'https://example.com/mp') RETURNING id`).Scan(&gbID); err != nil {
 		t.Fatalf("mp provider: %v", err)
 	}
 	if err := repo.InsertMemberIdentity(ctx, 5, MemberSocialProfile{
@@ -472,8 +472,8 @@ func TestMemberSocialRegistrationAndMobileConflictAgainstPostgres(t *testing.T) 
 
 	var providerID uint64
 	if err := tx.QueryRowContext(ctx,
-		`INSERT INTO sys_social_provider (user_type, provider_type, name, client_id, client_secret_encrypted, callback_url)
-		 VALUES ('member', 'wechat_mini', '会员小程序', 'appid', 'secret', 'https://example.com/cb') RETURNING id`).Scan(&providerID); err != nil {
+		`INSERT INTO sys_social_provider (user_type, provider_type, client_id, client_secret_encrypted, callback_url)
+		 VALUES ('member', 'wechat_mini', 'appid', 'secret', 'https://example.com/cb') RETURNING id`).Scan(&providerID); err != nil {
 		t.Fatalf("provider: %v", err)
 	}
 	id, err := svc.RegisterSocialIdentity(ctx, tenantA, MemberSocialProfile{
@@ -617,8 +617,8 @@ func TestPlatformMemberAccountManagementAgainstPostgres(t *testing.T) {
 	// Attach a member social binding to that account.
 	var providerID uint64
 	if err := appCtx.PlatformDB.QueryRowContext(bypassCtx,
-		`INSERT INTO sys_social_provider (user_type, provider_type, name, client_id, client_secret_encrypted, callback_url)
-		 VALUES ('member', 'wechat_mini', '会员小程序', 'appid', 'secret', 'https://example.com/cb') RETURNING id`).Scan(&providerID); err != nil {
+		`INSERT INTO sys_social_provider (user_type, provider_type, client_id, client_secret_encrypted, callback_url)
+		 VALUES ('member', 'wechat_mini', 'appid', 'secret', 'https://example.com/cb') RETURNING id`).Scan(&providerID); err != nil {
 		t.Fatalf("member provider: %v", err)
 	}
 	if err := svc.Repo().InsertMemberIdentity(bypassCtx, accountID, MemberSocialProfile{
