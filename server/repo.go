@@ -27,6 +27,7 @@ var (
 	ErrLevelInUse           = errors.New("member: level still has members")
 	ErrInsufficientPoints   = errors.New("member: insufficient points")
 	ErrMobileTaken          = errors.New("member: mobile already bound")
+	ErrMobileInvalid        = errors.New("member: invalid mobile")
 	ErrEmailTaken           = errors.New("member: email already bound")
 	ErrTenantRequired       = errors.New("member: tenant is required")
 	ErrDefaultLevelMissing  = errors.New("member: no enabled default level")
@@ -293,7 +294,11 @@ func (r *Repository) GetMemberUser(ctx context.Context, id uint64) (storesqlc.Me
 }
 
 func (r *Repository) GetMemberUserByMobile(ctx context.Context, mobile string) (storesqlc.MemberUser, error) {
-	return r.q(ctx).GetMemberUserByMobile(ctx, normalizeMobile(mobile))
+	canonical, err := normalizeMobile(mobile)
+	if err != nil {
+		return storesqlc.MemberUser{}, err
+	}
+	return r.q(ctx).GetMemberUserByMobile(ctx, canonical)
 }
 
 func (r *Repository) GetMemberUserByEmail(ctx context.Context, email string) (storesqlc.MemberUser, error) {
@@ -312,8 +317,12 @@ func (r *Repository) CreateMemberUser(ctx context.Context, mobile, nickname stri
 }
 
 func (r *Repository) UpdateMemberUserMobile(ctx context.Context, id uint64, mobile string, operatorID uint64) error {
+	canonical, err := normalizeMobile(mobile)
+	if err != nil {
+		return err
+	}
 	affected, err := r.q(ctx).UpdateMemberUserMobile(ctx, storesqlc.UpdateMemberUserMobileParams{
-		Mobile: normalizeMobile(mobile), UpdatedBy: operatorID, ID: int64(id),
+		Mobile: canonical, UpdatedBy: operatorID, ID: int64(id),
 	})
 	if err != nil {
 		return mapMemberErr(err)
@@ -527,7 +536,11 @@ func (r *Repository) GetAccountDetail(ctx context.Context, id uint64) (MemberAcc
 // mobile or email is checked up front so the conflict never aborts the request
 // transaction (a 4xx response still commits it).
 func (r *Repository) CreateAccount(ctx context.Context, in SaveMemberAccountInput, operatorID uint64) (uint64, error) {
-	in.Mobile = normalizeMobile(in.Mobile)
+	mobile, err := normalizeMobile(in.Mobile)
+	if err != nil {
+		return 0, err
+	}
+	in.Mobile = mobile
 	if in.Mobile != "" {
 		if _, err := r.q(ctx).GetMemberUserByMobile(ctx, in.Mobile); err == nil {
 			return 0, ErrMobileTaken

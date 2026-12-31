@@ -19,8 +19,9 @@
 
 ### 平台会员与第三方身份
 
-`member` 插件管理 `member_user` 时也会处理第三方登录绑定记录与手机号/邮箱唯一性校验：
+`member` 插件管理 `member_user` 时也会处理第三方登录绑定记录与手机号格式/唯一性校验：
 
+- 手机号由后端 `github.com/nyaruka/phonenumbers` 与前端 `libphonenumber-js` 按国家码严格校验，未带国家码时默认中国大陆（`CN`，须为 `1[3-9]\d{9}`）；国际号码须带 `+` 或 `00` 国家码前缀（如 `+14155552671`），格式非法返回 `40001`（`errors.mobile_invalid`）。写入前统一归一化：中国大陆号码归一为裸 11 位（兼容存量数据与唯一索引），其余号码归一为 E.164；平台用户、短信发送与会员共用同一校验口径。历史无手机号账号在修改资料时仍可留空，但填写后必须符合规则。
 - 手机号被其它会员占用返回 `40904`（`errors.member.mobile_taken`），邮箱被占用返回 `40910`（`errors.member.email_taken`）。
 - 移除或解绑账号的最后一种登录方式会被拦截（`40909`，`errors.member.last_login_method`），防止会员永远无法登录。
 - 解绑指定社交绑定使用 `DELETE /api/member/accounts/:id/social-bindings/:bindingId`（平台超管专属，审计 `member.account` / `unbind_oauth`）。
@@ -146,7 +147,7 @@
 
 | 业务码 | HTTP | 错误 i18n Key / 含义 |
 | --- | --- | --- |
-| 40001 | 400 | `errors.member.fields_invalid`：字段非法（如积分与成长值同时调 0） |
+| 40001 | 400 | `errors.member.fields_invalid`：字段非法（如积分与成长值同时调 0）；`errors.mobile_invalid`：手机号不是有效的中国大陆或国际号码 |
 | 40002 | 400 | `errors.member.default_level_missing`：未设置默认等级 |
 | 40003 | 400 | `errors.member.tenant_required`：缺少租户上下文 |
 | 40004 | 400 | `errors.member.level_disabled`：目标等级已停用 |

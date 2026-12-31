@@ -673,6 +673,24 @@ func TestPlatformMemberAccountManagementAgainstPostgres(t *testing.T) {
 		t.Fatalf("duplicate create error = %v, want ErrMobileTaken", err)
 	}
 
+	// International numbers are normalized to E.164 and share the unique index.
+	intlID, err := svc.Repo().CreateAccount(reqCtx, SaveMemberAccountInput{
+		Mobile: "+1 (415) 555-2671", Nickname: "国际会员", Enabled: true,
+	}, 7)
+	if err != nil {
+		t.Fatalf("CreateAccount international: %v", err)
+	}
+	intlUser, err := svc.Repo().GetMemberUser(reqCtx, intlID)
+	if err != nil || intlUser.Mobile != "+14155552671" {
+		t.Fatalf("international account mobile = %+v, err = %v", intlUser, err)
+	}
+	if _, err := svc.Repo().CreateAccount(reqCtx, SaveMemberAccountInput{Mobile: "+14155552671"}, 7); !errors.Is(err, ErrMobileTaken) {
+		t.Fatalf("duplicate international mobile = %v, want ErrMobileTaken", err)
+	}
+	if _, err := svc.Repo().CreateAccount(reqCtx, SaveMemberAccountInput{Mobile: "+1234567"}, 7); !errors.Is(err, ErrMobileInvalid) {
+		t.Fatalf("invalid international mobile = %v, want ErrMobileInvalid", err)
+	}
+
 	// SaveAccount updates the profile, rebinds mobile and toggles enabled.
 	disabled := false
 	if err := svc.SaveAccount(reqCtx, createdID, UpdateMemberAccountInput{

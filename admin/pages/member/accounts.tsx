@@ -24,7 +24,7 @@ import { useAccessStore } from '@/stores/access';
 import { EMPTY_CELL } from '@/utils/display';
 import { formatDateTime } from '@/utils/format-time';
 import { memberNoOf } from '@/utils/member-no';
-import { emailError, formValidator } from '@/utils/user-validation';
+import { emailError, formValidator, mobileError } from '@/utils/user-validation';
 import { SuperAdminDenied } from '@/pages/platform/super-admin';
 import { enabledField } from '@/pages/system/resource-page';
 import { accountSearchFilters } from '@/pages/system/account-filters';
@@ -254,9 +254,7 @@ function MemberAccountsConsole() {
       key: 'mobile',
       label: t('pages.profile.mobile'),
       required: true,
-      rules: [
-        { max: 32, message: t('pages.member_account.mobileTooLong') },
-      ],
+      rules: [{ validator: formValidator(mobileError) }],
     },
     {
       key: 'email',

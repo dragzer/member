@@ -181,7 +181,10 @@ func (s *Service) Adjust(ctx context.Context, tenantID, memberUserID uint64, poi
 // stores the mobile (never global profile fields); an existing global account
 // is reused, and a soft-deleted tenant link is revived with its assets kept.
 func (s *Service) JoinMember(ctx context.Context, tenantID uint64, mobile, source, remark string, operatorID uint64) (MemberItem, error) {
-	mobile = normalizeMobile(mobile)
+	mobile, err := normalizeMobile(mobile)
+	if err != nil {
+		return MemberItem{}, err
+	}
 	if mobile == "" || tenantID == 0 {
 		return MemberItem{}, errors.New("member: mobile and tenant are required")
 	}
@@ -272,7 +275,10 @@ func (s *Service) JoinMember(ctx context.Context, tenantID uint64, mobile, sourc
 // mobile already held by a different account is refused: automatic merge would
 // silently move cross-tenant assets.
 func (s *Service) BindMemberMobile(ctx context.Context, memberUserID uint64, mobile string, operatorID uint64) error {
-	mobile = normalizeMobile(mobile)
+	mobile, err := normalizeMobile(mobile)
+	if err != nil {
+		return err
+	}
 	if mobile == "" {
 		return errors.New("member: mobile is required")
 	}
@@ -371,7 +377,10 @@ func (s *Service) SaveAccount(ctx context.Context, id uint64, in UpdateMemberAcc
 	if err != nil {
 		return mapMemberErr(err)
 	}
-	mobile := normalizeMobile(in.Mobile)
+	mobile, err := normalizeMobile(in.Mobile)
+	if err != nil {
+		return err
+	}
 	if mobile != "" && mobile != user.Mobile {
 		existing, lookupErr := s.repo.GetMemberUserByMobile(ctx, mobile)
 		if lookupErr == nil && uint64(existing.ID) != id {

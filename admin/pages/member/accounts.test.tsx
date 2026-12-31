@@ -314,6 +314,43 @@ describe('MemberAccountsPage', () => {
     );
   });
 
+  it('validates the mobile format when creating a platform member', async () => {
+    render(
+      <StrictMode>
+        <MemberAccountsPage />
+      </StrictMode>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '新增' }));
+    const mobileInput = await screen.findByLabelText('手机号', {
+      selector: 'input',
+    });
+
+    fireEvent.change(mobileInput, { target: { value: '12345' } });
+    expect(
+      await screen.findByText('请输入有效的手机号（中国大陆号码或带国家码的国际号码，如 +14155552671）'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(apiMocks.createResourceApi).not.toHaveBeenCalled();
+
+    fireEvent.change(mobileInput, { target: { value: '12800001111' } });
+    expect(
+      screen.getByText('请输入有效的手机号（中国大陆号码或带国家码的国际号码，如 +14155552671）'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(apiMocks.createResourceApi).not.toHaveBeenCalled();
+
+    fireEvent.change(mobileInput, { target: { value: '13900001111' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() =>
+      expect(apiMocks.createResourceApi).toHaveBeenCalledWith(
+        '/member/accounts',
+        expect.objectContaining({ mobile: '13900001111' }),
+      ),
+    );
+  });
+
   it('requires a mobile number when editing a platform member, just like creating one', async () => {
     render(
       <StrictMode>
@@ -340,6 +377,39 @@ describe('MemberAccountsPage', () => {
         '/member/accounts',
         5,
         expect.objectContaining({ mobile: '13900002222', nickname: '小明' }),
+      ),
+    );
+  });
+
+  it('accepts an international mobile number when editing a platform member', async () => {
+    render(
+      <StrictMode>
+        <MemberAccountsPage />
+      </StrictMode>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '修改' }));
+    await waitFor(() =>
+      expect(apiMocks.getResourceApi).toHaveBeenCalledWith('/member/accounts/5'),
+    );
+
+    const mobileInput = await screen.findByLabelText(/手机号/, {
+      selector: 'input',
+    });
+    fireEvent.change(mobileInput, { target: { value: '1380000111' } });
+    expect(
+      await screen.findByText('请输入有效的手机号（中国大陆号码或带国家码的国际号码，如 +14155552671）'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(apiMocks.updateResourceApi).not.toHaveBeenCalled();
+
+    fireEvent.change(mobileInput, { target: { value: '+1 (415) 555-2671' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() =>
+      expect(apiMocks.updateResourceApi).toHaveBeenCalledWith(
+        '/member/accounts',
+        5,
+        expect.objectContaining({ mobile: '+1 (415) 555-2671' }),
       ),
     );
   });

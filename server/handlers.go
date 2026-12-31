@@ -54,6 +54,8 @@ func writeMemberError(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.FailHTTP(w, r, apierrors.HTTPError{Status: http.StatusBadRequest, Code: 40003, Message: "errors.member.tenant_required"})
 	case errors.Is(err, ErrLevelDisabled):
 		httpx.FailHTTP(w, r, apierrors.HTTPError{Status: http.StatusBadRequest, Code: 40004, Message: "errors.member.level_disabled"})
+	case errors.Is(err, ErrMobileInvalid):
+		httpx.FailHTTP(w, r, apierrors.HTTPError{Status: http.StatusBadRequest, Code: 40001, Message: "errors.mobile_invalid"})
 	case errors.Is(err, ErrFieldsInvalid):
 		httpx.FailHTTP(w, r, apierrors.HTTPError{Status: http.StatusBadRequest, Code: 40001, Message: "errors.member.fields_invalid"})
 	case errors.Is(err, ErrMemberInUse):
@@ -67,6 +69,10 @@ func writeMemberError(w http.ResponseWriter, r *http.Request, err error) {
 
 func badMemberRequest(w http.ResponseWriter, r *http.Request) {
 	httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.member.fields_invalid")
+}
+
+func badMemberMobile(w http.ResponseWriter, r *http.Request) {
+	httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.mobile_invalid")
 }
 
 // ---------------------------------------------------------------------------
@@ -572,21 +578,28 @@ func validAccountEmail(email string) bool {
 	return !strings.HasPrefix(domain, ".") && !strings.HasSuffix(domain, ".") && strings.Contains(domain, ".")
 }
 
-func normalizeAccountRequest(req *saveAccountRequest, requireMobile bool) bool {
+func normalizeAccountRequest(req *saveAccountRequest, requireMobile bool) error {
 	req.Nickname = strings.TrimSpace(req.Nickname)
-	req.Mobile = normalizeMobile(req.Mobile)
+	mobile, err := normalizeMobile(req.Mobile)
+	if err != nil {
+		return err
+	}
+	req.Mobile = mobile
 	req.Email = strings.TrimSpace(req.Email)
 	req.Remark = strings.TrimSpace(req.Remark)
 	if utf8.RuneCountInString(req.Nickname) > 64 || utf8.RuneCountInString(req.Remark) > 500 {
-		return false
+		return ErrFieldsInvalid
 	}
-	if utf8.RuneCountInString(req.Mobile) > 32 || (requireMobile && req.Mobile == "") {
-		return false
+	if requireMobile && req.Mobile == "" {
+		return ErrFieldsInvalid
 	}
 	if req.Gender < 0 || req.Gender > 2 {
-		return false
+		return ErrFieldsInvalid
 	}
-	return validAccountEmail(req.Email)
+	if !validAccountEmail(req.Email) {
+		return ErrFieldsInvalid
+	}
+	return nil
 }
 
 func listAccountsHandler(ctx *app.Context) http.HandlerFunc {
@@ -660,8 +673,8 @@ func createAccountHandler(ctx *app.Context) http.HandlerFunc {
 		if !httpx.Decode(w, r, &req) {
 			return
 		}
-		if !normalizeAccountRequest(&req, true) {
-			badMemberRequest(w, r)
+		if err := normalizeAccountRequest(&req, true); err != nil {
+			writeMemberError(w, r, err)
 			return
 		}
 		enabled := true
@@ -694,8 +707,8 @@ func updateAccountHandler(ctx *app.Context) http.HandlerFunc {
 		if !httpx.Decode(w, r, &req) {
 			return
 		}
-		if !normalizeAccountRequest(&req, false) {
-			badMemberRequest(w, r)
+		if err := normalizeAccountRequest(&req, false); err != nil {
+			writeMemberError(w, r, err)
 			return
 		}
 		operatorID, _ := httpx.CurrentUserID(r.Context())
@@ -727,9 +740,9 @@ func updateAccountMobileHandler(ctx *app.Context) http.HandlerFunc {
 		if !httpx.Decode(w, r, &req) {
 			return
 		}
-		mobile := normalizeMobile(req.Mobile)
-		if mobile == "" || utf8.RuneCountInString(mobile) > 32 {
-			badMemberRequest(w, r)
+		mobile, err := normalizeMobile(req.Mobile)
+		if err != nil || mobile == "" {
+			badMemberMobile(w, r)
 			return
 		}
 		operatorID, _ := httpx.CurrentUserID(r.Context())

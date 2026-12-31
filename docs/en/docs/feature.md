@@ -21,8 +21,9 @@ This "global identity + tenant relation" two-layer structure is isomorphic to sy
 
 ### Platform members and third-party identities
 
-When managing `member_user`, the `member` plugin also handles third-party login bindings and mobile/email uniqueness checks:
+When managing `member_user`, the `member` plugin also handles third-party login bindings and mobile format/uniqueness checks:
 
+- Mobiles are strictly validated by country code using `github.com/nyaruka/phonenumbers` on the backend and `libphonenumber-js` on the frontend. Numbers without a country code default to mainland China (`CN`, `1[3-9]\d{9}`); international numbers must include a `+` or `00` country prefix (e.g. `+14155552671`). Invalid numbers return `40001` (`errors.mobile_invalid`). Values are normalized before writing: mainland numbers become bare 11-digit values (compatible with existing rows and the unique index), and all other numbers become E.164. Platform users, SMS delivery and member accounts share the same rule. Legacy accounts without a mobile may still leave the field empty on profile updates, but any supplied number must satisfy the rule.
 - If a mobile number is taken by another member, `40904` (`errors.member.mobile_taken`) is returned; if an email is taken, `40910` (`errors.member.email_taken`).
 - Removing or unbinding a member's last login method is blocked (`40909`, `errors.member.last_login_method`) to prevent the member from being locked out permanently.
 - Unbinding a specific social binding uses `DELETE /api/member/accounts/:id/social-bindings/:bindingId` (platform super-admin only; audited as `member.account` / `unbind_oauth`).
@@ -148,7 +149,7 @@ The plugin publishes the following events after its business actions; other plug
 
 | Business code | HTTP | Error i18n key / meaning |
 | --- | --- | --- |
-| 40001 | 400 | `errors.member.fields_invalid`: invalid fields (e.g. both points and growth adjusted by 0) |
+| 40001 | 400 | `errors.member.fields_invalid`: invalid fields (e.g. both points and growth adjusted by 0); `errors.mobile_invalid`: mobile is not a valid mainland China or international number |
 | 40002 | 400 | `errors.member.default_level_missing`: no default level configured |
 | 40003 | 400 | `errors.member.tenant_required`: missing tenant context |
 | 40004 | 400 | `errors.member.level_disabled`: target level is disabled |
